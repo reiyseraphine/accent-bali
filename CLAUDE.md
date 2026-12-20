@@ -17,8 +17,8 @@ that project's backlog, sessions or decisions came with it.
   revision decisions) → `README.md` → `.claude/ARCHITECTURE.md` → this file's general rules.
 - **Stack:** Astro 5 (SSR, `@astrojs/node` standalone) · Hono 4 mounted at `/api` through
   `src/pages/api/[...path].ts` · Prisma 6 · PostgreSQL 16 in local Docker (`docker-compose.yml`,
-  `./dev.sh`) · in-app auth (scrypt passwords, DB sessions, 6-digit email OTP) · Nodemailer SMTP to
-  Mailpit in Docker · images on local disk (`uploads/`) · Sharp (WebP) · Zod. TypeScript, npm.
+  `./dev.sh`) · in-app auth (scrypt passwords, DB sessions, 6-digit email OTP) · email via the Resend SDK
+  (`RESEND_API_KEY` from `.env`) · images on local disk (`uploads/`) · Sharp (WebP) · Zod. TypeScript, npm.
   Fully local since 2026-12-21: no Supabase, no Resend, no external service at all.
 - **Architecture explainer for the owner:** root `ARCHITECTURE.md` (Bahasa Indonesia). Keep it in step
   with `.claude/ARCHITECTURE.md` when components or the dev setup change.
@@ -32,7 +32,7 @@ that project's backlog, sessions or decisions came with it.
 ## Layout
 
 ```
-docker-compose.yml       local PostgreSQL 16 (127.0.0.1:5433, named volume) + Mailpit (SMTP 1025, inbox 8025)
+docker-compose.yml       local PostgreSQL 16 (127.0.0.1:5433, named volume)
 dev.sh                   ./dev.sh = DB up + schema push + npm run dev; Ctrl+C stops both
 .env.example             env names + local-only Postgres defaults (copied to .env by dev.sh)
 ARCHITECTURE.md          architecture explainer in Bahasa Indonesia (for the owner and the report)
@@ -40,7 +40,7 @@ prisma/schema.prisma     database schema (single source of truth, ERD)
 src/api/index.ts         the whole REST API (Hono): auth middleware, requireAuth/requireAdmin, Zod
 src/middleware.ts        Astro guard: session → profile → locals, /admin, banned, admin redirects
 src/lib/                 auth (password rules, scrypt), session (cookie ↔ sessions table), otp,
-                         mailer (SMTP), email (contact notification), image (Sharp → uploads/), prisma, utils
+                         mailer (Resend; MAIL_OUTBOX_DIR in tests), email (contact notification), image (Sharp → uploads/), prisma, utils
 src/pages/uploads/       serves stored images (strict uuid.webp path pattern)
 src/pages/               public, auth, user (profil, aktivitas) and admin/ pages
 src/components/          shared Astro components (PasswordField, OtpBoxes, ResendOtp, Popup, FormGuard…)
@@ -58,11 +58,11 @@ After a schema change, a dev server that was already running keeps the old Prism
 
 ## Project rules
 
-- **Everything runs locally.** Postgres and Mailpit run in Docker (`./dev.sh`), images in `uploads/`;
+- **Everything runs locally except email.** Postgres runs in Docker (`./dev.sh`), images in `uploads/`;
   all of it is disposable dev data, so agents may push the schema, write to the DB and use
   `./dev.sh db|admin`. `./dev.sh reset` (wipes DB volume and `uploads/`) stays the owner's. If
   `.env`'s `DATABASE_URL` ever points off this machine, a hook blocks DB-writing commands. Never
-  point `DATABASE_URL` or `SMTP_*` at a real service. Schema edits: a hook validates and regenerates
+  point `DATABASE_URL` at a non-local database. Schema edits: a hook validates and regenerates
   the client; name any column or table `db push` would drop.
 - **Auth invariants:** never store or log plaintext passwords, session tokens or OTP codes (hash
   them); compare secrets with `timingSafeEqual`; identical failure message for unknown email and
@@ -70,7 +70,7 @@ After a schema change, a dev server that was already running keeps the old Prism
   sessions.
 - **Security boundaries:** every new API route declares its guard (`requireAuth`, `requireAdmin`, or
   public on purpose) and validates input with Zod. Banned users are refused by both the middleware and
-  the API. Server-only env (`DATABASE_URL`, `SMTP_PASS`) never reaches client code;
+  the API. Server-only env (`DATABASE_URL`, `RESEND_API_KEY`) never reaches client code;
   only `PUBLIC_*` env may.
 - **Settled product rules (REVISI.md):** projects are never deleted (draft hides them); one review
   per user per project, moderated before it shows; submit buttons are never disabled; typed values
@@ -88,9 +88,11 @@ After a schema change, a dev server that was already running keeps the old Prism
 - Fixtures and demo data are obviously fake: names like "Pengguna Contoh", emails on `example.test`,
   phones in an unassigned range. No real names, NIK/KTP, KK, NPWP, phone, email or bank numbers.
 - Secrets come from env only. `.env` is gitignored; `.env.example` carries the local-only defaults
-  (Docker Postgres, Mailpit, `example.test` addresses) — never a real key.
-- Mail goes to Mailpit locally: any address works and nothing leaves the machine. Use `example.test`
-  addresses when testing.
+  (Docker Postgres, empty `RESEND_API_KEY`) — never a real key. Never write an API key into code,
+  commands or commits; a key pasted into chat is exposed and must be rotated.
+- Email is real: Resend delivers OTP codes to the account's own address and contact notifications to
+  every admin's registered address. Tests never send mail (`MAIL_OUTBOX_DIR`, empty key) and do not
+  assert on email content — owner decision 2026-12-21; they read OTP codes from the outbox only.
   A committed secret must be rotated, not just removed.
 
 # Project Harness

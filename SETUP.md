@@ -145,12 +145,12 @@ Pastikan Docker Desktop sudah berjalan, lalu:
 Pada kali pertama, perintah ini:
 1. membuat berkas konfigurasi `.env` dari `.env.example` (semua nilainya sudah siap pakai),
 2. memasang dependencies (`npm install`, ±2–3 menit; beberapa `warn` itu wajar),
-3. menyalakan dua container Docker: **PostgreSQL** (database) dan **Mailpit** (kotak masuk email),
+3. menyalakan container Docker **PostgreSQL** (database),
 4. membaca `prisma/schema.prisma` dan membuat seluruh tabel
    (muncul `Your database is now in sync with your Prisma schema.`),
 5. menjalankan website di **http://localhost:4321**.
 
-Tekan **`Ctrl + C`** untuk mematikan **website, database, dan Mailpit sekaligus**. Data di database
+Tekan **`Ctrl + C`** untuk mematikan **website dan database sekaligus**. Data di database
 dan gambar yang diunggah tetap tersimpan dan muncul lagi saat `./dev.sh` dijalankan berikutnya.
 
 > Database sengaja dibiarkan **kosong** — tidak ada kategori, proyek, atau akun bawaan.
@@ -158,15 +158,25 @@ dan gambar yang diunggah tetap tersimpan dan muncul lagi saat `./dev.sh` dijalan
 
 ---
 
-### Langkah 2.3 — Buka website dan kotak masuk email
+### Langkah 2.3 — Isi kunci Resend untuk email
 
-| Alamat | Isi |
-|---|---|
-| **http://localhost:4321** | Website Accent Bali |
-| **http://localhost:8025** | Mailpit — semua email dari website (kode verifikasi, kode lupa kata sandi, notifikasi pesan kontak) |
+Kode verifikasi dan notifikasi pesan kontak dikirim lewat [Resend](https://resend.com).
 
-Email **tidak benar-benar dikirim** ke internet. Mailpit menangkap semuanya, jadi alamat email apa
-pun boleh dipakai saat mencoba — termasuk alamat contoh seperti `nama@example.test`.
+1. Daftar di resend.com → menu **API Keys** → **Create API Key** → salin kuncinya (diawali `re_`).
+2. Buka berkas `.env` di VS Code dan isi:
+
+   ```env
+   RESEND_API_KEY="re_xxxxxxxx"
+   ```
+
+3. Simpan, lalu matikan `./dev.sh` dengan `Ctrl + C` dan jalankan lagi (`.env` dibaca saat menyala).
+
+> **Jangan pernah** menulis kunci ini di kode atau mengirimkannya ke orang lain. Bila terlanjur
+> tersebar, hapus kunci itu di Resend dan buat yang baru.
+
+> Dengan pengirim bawaan `onboarding@resend.dev`, Resend kemungkinan hanya mengirim ke email
+> pemilik akun Resend. Untuk mencoba, daftar di website memakai email itu. Agar email sampai ke
+> pengguna lain, verifikasi domain sendiri di Resend lalu ganti `MAIL_FROM` di `.env`.
 
 ---
 
@@ -175,7 +185,7 @@ pun boleh dipakai saat mencoba — termasuk alamat contoh seperti `nama@example.
 Ini langkah terakhir dan penting — tanpa ini Anda tidak bisa masuk ke dashboard.
 
 1. Di website, buka **Daftar** → isi nama, email, kata sandi → **Buat akun**.
-2. Buka **http://localhost:8025**, buka email **Kode verifikasi Accent Bali**, salin 6 digit kodenya,
+2. Buka kotak masuk email Anda, buka email **Kode verifikasi Accent Bali**, salin 6 digit kodenya,
    lalu masukkan di halaman verifikasi. Anda langsung masuk.
 3. Di **Terminal baru** (biarkan `./dev.sh` tetap berjalan), jadikan akun itu administrator:
 
@@ -206,11 +216,11 @@ Selesai bekerja: tekan `Ctrl + C`.
 
 | Perintah | Kegunaan |
 |---|---|
-| `./dev.sh` | Nyalakan database + Mailpit + website; `Ctrl + C` mematikan semuanya |
-| `./dev.sh db` | Hanya nyalakan database dan Mailpit (tetap berjalan di latar belakang) |
+| `./dev.sh` | Nyalakan database + website; `Ctrl + C` mematikan semuanya |
+| `./dev.sh db` | Hanya nyalakan database (tetap berjalan di latar belakang) |
 | `./dev.sh admin EMAIL` | Jadikan akun EMAIL sebagai administrator |
 | `./dev.sh status` | Cek container yang berjalan |
-| `./dev.sh logs` | Log database (`./dev.sh logs mailpit` untuk Mailpit) |
+| `./dev.sh logs` | Log database |
 | `./dev.sh psql` | Buka konsol SQL |
 | `./dev.sh down` | Matikan container (data tetap tersimpan) |
 | `./dev.sh reset` | **Hapus semua data dan gambar**, lalu mulai dari database kosong |
@@ -249,21 +259,24 @@ Buka aplikasi Docker Desktop, tunggu ikon paus berhenti bergerak, lalu ulangi.
 Database belum menyala. Jalankan `./dev.sh` (atau `./dev.sh db`). Periksa juga `DATABASE_URL` di
 `.env` sama dengan contoh di `.env.example`.
 
-**Port 5433, 1025, atau 8025 sudah dipakai**
-Ganti `POSTGRES_PORT` (dan angka port yang sama di `DATABASE_URL`), `MAILPIT_SMTP_PORT` (dan
-`SMTP_PORT`), atau `MAILPIT_UI_PORT` di `.env`, lalu jalankan `./dev.sh down` dan `./dev.sh`.
+**Port 5433 sudah dipakai**
+Ganti `POSTGRES_PORT` dan angka port yang sama di `DATABASE_URL` di `.env`, lalu jalankan
+`./dev.sh down` dan `./dev.sh`.
 
 **Port 4321 sudah dipakai**
 Ada website lain (atau `./dev.sh` lain) yang masih berjalan. Tutup dulu, atau jalankan
 `./dev.sh db` lalu `npm run dev -- --port 3000` dan buka `http://localhost:3000`.
 
 **Kode verifikasi tidak datang**
-Buka **http://localhost:8025** — semua email ada di sana, tidak di email pribadi Anda. Bila kosong,
-periksa Mailpit berjalan dengan `./dev.sh status`.
+- Periksa folder spam.
+- Pastikan `RESEND_API_KEY` di `.env` terisi, lalu nyalakan ulang `./dev.sh`. Bila kosong,
+  `./dev.sh` menampilkan peringatan.
+- Buka dashboard Resend → **Emails**: bila email tercatat ditolak, alamat tujuan bukan email
+  pemilik akun Resend (lihat Langkah 2.3) — verifikasi domain sendiri atau daftar memakai email itu.
 
 **Kode verifikasi ditolak**
 Kode berlaku 1 jam dan hangus setelah 5 kali salah. Kode lama juga tidak berlaku lagi setelah Anda
-meminta kode baru — selalu pakai email paling baru di Mailpit.
+meminta kode baru — selalu pakai email yang paling baru.
 
 **`./dev.sh` gagal dengan pesan tentang kolom `password_hash`**
 Database Anda masih berisi data dari versi lama. Jalankan `./dev.sh reset` (menghapus semua data

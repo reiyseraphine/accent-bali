@@ -1,3 +1,4 @@
+import { prisma } from './prisma';
 import { escapeHtml, sendMail } from './mailer';
 
 type ContactPayload = {
@@ -8,8 +9,17 @@ type ContactPayload = {
   message: string;
 };
 
-/** Kirim notifikasi ke admin saat ada pesan baru dari formulir kontak. */
+/**
+ * Kirim notifikasi pesan kontak baru ke email terdaftar setiap administrator aktif.
+ * Membalas email notifikasi langsung tertuju ke pengirim pesan (Reply-To).
+ */
 export async function sendContactNotification(data: ContactPayload) {
+  const admins = await prisma.profile.findMany({
+    where: { role: 'ADMIN', isBanned: false, emailVerifiedAt: { not: null } },
+    select: { email: true },
+  });
+  if (admins.length === 0) throw new Error('Belum ada akun administrator untuk menerima notifikasi.');
+
   const html = `
     <div style="font-family:system-ui,sans-serif;line-height:1.6;color:#14140F">
       <h2 style="margin:0 0 16px">Pesan baru dari website</h2>
@@ -23,7 +33,7 @@ export async function sendContactNotification(data: ContactPayload) {
     </div>`;
 
   await sendMail({
-    to: import.meta.env.CONTACT_TO_EMAIL || 'admin@example.test',
+    to: admins.map((a) => a.email),
     replyTo: data.email,
     subject: `[Accent Bali] ${data.subject}`,
     html,

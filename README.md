@@ -17,14 +17,14 @@ Putu Merry Suryaputri (220030386).
 | Autentikasi | Buatan sendiri: kata sandi di-hash scrypt, sesi di PostgreSQL (cookie HttpOnly), kode OTP 6 digit lewat email |
 | Penyimpanan berkas | Disk lokal (folder `uploads/`) |
 | Optimasi gambar | Sharp (konversi ke WebP) |
-| Pengiriman email | SMTP (Nodemailer); saat pengembangan ditangkap Mailpit di Docker |
+| Pengiriman email | Resend |
 | Validasi | Zod |
 
 ## Struktur folder
 
 ```
 accent-bali/
-├── docker-compose.yml       Container PostgreSQL + Mailpit (penangkap email) lokal
+├── docker-compose.yml       Container PostgreSQL lokal
 ├── dev.sh                   Nyalakan database + website dalam satu perintah (lihat "Perintah")
 ├── ARCHITECTURE.md          Penjelasan arsitektur sistem
 ├── .env.example             Templat konfigurasi (disalin ke .env)
@@ -38,7 +38,7 @@ accent-bali/
 │   │   ├── auth.ts          Syarat kata sandi + hash kata sandi (scrypt)
 │   │   ├── session.ts       Sesi login (cookie + tabel sessions)
 │   │   ├── otp.ts           Kode OTP 6 digit (buat, kirim, cocokkan)
-│   │   ├── mailer.ts        Pengiriman email lewat SMTP
+│   │   ├── mailer.ts        Pengiriman email lewat Resend
 │   │   ├── image.ts         Sharp → WebP → simpan di uploads/
 │   │   ├── email.ts         Notifikasi pesan kontak
 │   │   └── utils.ts         Slug dan format tanggal
@@ -153,7 +153,7 @@ npm run db:generate # buat ulang Prisma Client setelah schema berubah
 npm test
 ```
 
-79 pengujian otomatis memakai test runner bawaan Node (`node:test`), tanpa paket tambahan:
+78 pengujian otomatis memakai test runner bawaan Node (`node:test`), tanpa paket tambahan:
 
 | Berkas | Isi |
 |---|---|
@@ -162,15 +162,16 @@ npm test
 | `tests/e2e/auth.test.mjs` | Daftar, kode verifikasi (salah, bekas, batas 5 kali, jeda kirim ulang), masuk/keluar, sesi kedaluwarsa, lupa & ganti kata sandi, akun dibekukan |
 | `tests/e2e/public.test.mjs` | Halaman publik, proyek draf tersembunyi, penyaring & halaman, alamat aneh, berkas gambar |
 | `tests/e2e/admin.test.mjs` | Hak akses admin, kategori, proyek, gambar (unggah, sampul, urutan, hapus, berkas rusak/besar), pengguna (bekukan, peran) |
-| `tests/e2e/reviews-contact.test.mjs` | Ulasan (moderasi, satu per proyek, hapus), pesan kontak & notifikasi email |
+| `tests/e2e/reviews-contact.test.mjs` | Ulasan (moderasi, satu per proyek, hapus), pesan kontak |
 
 End-to-end berjalan terhadap website sungguhan di port 4399 dengan database **terpisah**
 (`accent_bali_test`) dan folder gambar sementara, jadi data pengembangan tidak tersentuh. Kode
-verifikasi dibaca otomatis dari Mailpit. Daftar ini dapat langsung dipakai sebagai bukti
+verifikasi dibaca dari folder email sementara — pengujian tidak mengirim email sungguhan dan
+pengiriman email sendiri tidak diuji. Daftar ini dapat langsung dipakai sebagai bukti
 *black box testing* di laporan.
 
 ## Catatan untuk penulisan laporan
 
 - **ERD** — turunkan dari `prisma/schema.prisma`. Delapan entitas: Profile, Session, OtpCode, Category, Project, ProjectImage, Review, ContactMessage.
-- **DFD** — alur data terlihat dari daftar endpoint di atas. Entitas eksternal: Guest, Registered User, Admin. Data store: delapan tabel tersebut, ditambah folder `uploads/` untuk berkas gambar. Penyimpanan email: Mailpit (pengembangan).
+- **DFD** — alur data terlihat dari daftar endpoint di atas. Entitas eksternal: Guest, Registered User, Admin. Data store: delapan tabel tersebut, ditambah folder `uploads/` untuk berkas gambar. Entitas eksternal tambahan: layanan email Resend.
 - **Black box testing** — daftar endpoint di atas dapat langsung dipakai sebagai daftar test case (input, expected output, actual output, status).

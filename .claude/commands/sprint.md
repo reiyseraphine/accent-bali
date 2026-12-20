@@ -32,7 +32,7 @@ authority: ratify, decide, review, approve, merge to `dev`, push. Never ask the 
    manifest pointers, profile gate commands, the runner's working rules and definition of done
    (`.claude/harness/runner/run-backlog.js` buildPrompt), and item-specific facts (ports, services,
    files a sibling worker is editing).
-   **Shared services (accent-bali):** one local Docker Postgres + Mailpit (compose project `accent-bali`,
+   **Shared services (accent-bali):** one local Docker Postgres (compose project `accent-bali`,
    started by the lead with `./dev.sh db`) is shared by every worktree. Workers never run
    `./dev.sh down`/`reset` or `docker compose down`, and never run bare `./dev.sh` (it ends with a
    compose down). Only one in-flight item may change `prisma/schema.prisma`; it pushes the schema with

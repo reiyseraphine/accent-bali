@@ -2,7 +2,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Client, E2E, MISSING_UUID, NOT_A_UUID, RUN, latestMail, newUser, prisma, seedProject,
+  Client, E2E, MISSING_UUID, NOT_A_UUID, RUN, newUser, prisma, seedProject,
 } from '../helpers.mjs';
 
 const skip = !E2E && 'jalankan lewat npm test';
@@ -130,26 +130,14 @@ describe('pesan kontak', { skip }, () => {
     assert.equal((await new Client().post('/api/contact', { json: pesan('Halo') })).status, 401);
   });
 
-  it('pesan tersimpan, admin mendapat email, muncul di aktivitas pengirim', async () => {
+  // Notifikasi email ke admin tidak diuji (keputusan pemilik): yang diuji hanya pesannya tersimpan.
+  it('pesan tersimpan dan muncul di aktivitas pengirim', async () => {
     const { client, id } = await newUser();
     const subject = `Konsultasi ${RUN}`;
     const r = await client.post('/api/contact', { json: pesan(subject) });
     assert.equal(r.status, 201);
     assert.equal((await prisma.contactMessage.findUniqueOrThrow({ where: { id: r.data.id } })).authorId, id);
-
-    const mail = await latestMail(process.env.CONTACT_TO_EMAIL, { subject });
-    assert.ok(mail, 'notifikasi masuk ke Mailpit');
-    assert.equal(mail.ReplyTo?.[0]?.Address, 'pengirim@example.test');
     assert.ok((await client.get('/aktivitas?tab=pesan')).text.includes(subject));
-  });
-
-  it('isi pesan disaring dari HTML di email notifikasi', async () => {
-    const { client } = await newUser();
-    const subject = `Uji HTML ${RUN}`;
-    await client.post('/api/contact', { json: { ...pesan(subject), message: '<script>alert(1)</script> isi pesan' } });
-    const mail = await latestMail(process.env.CONTACT_TO_EMAIL, { subject });
-    assert.ok(!mail.HTML.includes('<script>'));
-    assert.ok(mail.HTML.includes('&lt;script&gt;'));
   });
 
   it('data pesan tidak sah', async () => {

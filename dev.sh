@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Pembantu pengembangan lokal: PostgreSQL + Mailpit di Docker, lalu website Astro.
+# Pembantu pengembangan lokal: PostgreSQL di Docker, lalu website Astro.
 #
-#   ./dev.sh              nyalakan semuanya: container Postgres & Mailpit → tunggu database siap →
+#   ./dev.sh              nyalakan semuanya: container Postgres → tunggu database siap →
 #                         samakan tabel dengan prisma/schema.prisma → jalankan website (npm run dev).
-#                         Tekan Ctrl+C untuk mematikan website DAN semua container sekaligus.
+#                         Tekan Ctrl+C untuk mematikan website DAN database sekaligus.
 #                         Data database dan gambar unggahan tetap tersimpan.
 #   ./dev.sh db           hanya nyalakan container (tetap berjalan di latar belakang) + samakan tabel
 #   ./dev.sh admin EMAIL  jadikan akun EMAIL sebagai administrator
 #   ./dev.sh status       lihat container yang berjalan
-#   ./dev.sh logs [svc]   100 baris log terakhir (postgres atau mailpit; bawaan postgres)
+#   ./dev.sh logs         100 baris log terakhir database
 #   ./dev.sh psql         buka konsol SQL ke database lokal
 #   ./dev.sh down         matikan container (data tetap tersimpan)
 #   ./dev.sh reset        HAPUS seluruh isi database lokal dan gambar unggahan, lalu mulai kosong
@@ -20,7 +20,7 @@ readonly WAIT_TIMEOUT_SECONDS=60
 readonly APP_URL="http://localhost:4321"
 
 usage() {
-  echo "pemakaian: $0 [db|admin EMAIL|status|logs [postgres|mailpit]|psql|down|reset]" >&2
+  echo "pemakaian: $0 [db|admin EMAIL|status|logs|psql|down|reset]" >&2
   exit 2
 }
 
@@ -43,7 +43,10 @@ ensure_env() {
     echo "dev.sh: .env dibuat dari .env.example."
   elif grep -q '^PUBLIC_SUPABASE_URL=' .env; then
     echo "dev.sh: catatan — .env Anda masih berisi pengaturan Supabase lama yang tidak dipakai lagi."
-    echo "        Aplikasi tetap jalan. Untuk merapikan: hapus .env lalu jalankan ./dev.sh lagi."
+    echo "        Aplikasi tetap jalan. Untuk merapikan: bandingkan dengan .env.example."
+  fi
+  if ! grep -qE '^RESEND_API_KEY="?re_' .env; then
+    echo "dev.sh: peringatan — RESEND_API_KEY di .env belum diisi: kode verifikasi dan notifikasi email tidak akan terkirim."
   fi
 }
 
@@ -54,7 +57,7 @@ ensure_dependencies() {
   fi
 }
 
-# Docker Compose membaca .env sendiri untuk POSTGRES_* dan MAILPIT_*; bawaannya di docker-compose.yml.
+# Docker Compose membaca .env sendiri untuk POSTGRES_*; bawaannya di docker-compose.yml.
 compose() {
   docker compose "$@"
 }
@@ -82,23 +85,22 @@ wait_until_healthy() {
   exit 1
 }
 
-# Nyalakan Postgres + Mailpit dan samakan tabel. Dipakai oleh ./dev.sh, ./dev.sh db dan ./dev.sh reset.
+# Nyalakan Postgres dan samakan tabel. Dipakai oleh ./dev.sh, ./dev.sh db dan ./dev.sh reset.
 start_services() {
   require_docker
   ensure_env
   ensure_dependencies
-  compose up -d postgres mailpit
+  compose up -d postgres
   wait_until_healthy
   echo "dev.sh: Postgres siap di localhost:$(env_value POSTGRES_PORT 5433)."
-  echo "dev.sh: kotak masuk email (Mailpit) di http://localhost:$(env_value MAILPIT_UI_PORT 8025)"
   node_modules/.bin/prisma db push
 }
 
 shutdown_all() {
   trap - EXIT INT TERM
   echo
-  echo "dev.sh: mematikan website, database, dan Mailpit…"
-  compose down
+  echo "dev.sh: mematikan website dan database…"
+  compose down --remove-orphans
   echo "dev.sh: semua sudah mati. Data database dan gambar tetap tersimpan."
 }
 
@@ -108,7 +110,7 @@ cmd_all() {
   trap 'exit 130' INT TERM
   echo "dev.sh: menjalankan website di ${APP_URL} — tekan Ctrl+C untuk mematikan semuanya."
   # Di latar depan: Ctrl+C sampai ke npm/Astro dan ke skrip ini sekaligus. Setelah website berhenti
-  # (karena Ctrl+C atau karena error), trap EXIT mematikan semua container.
+  # (karena Ctrl+C atau karena error), trap EXIT mematikan container database.
   npm run dev || true
 }
 
@@ -139,7 +141,7 @@ cmd_reset() {
     echo "Dibatalkan."
     exit 1
   fi
-  compose down -v
+  compose down -v --remove-orphans
   local uploads
   uploads=$(env_value UPLOAD_DIR uploads)
   # Hanya folder bernama sederhana di dalam project yang boleh dihapus otomatis.
@@ -157,9 +159,9 @@ case "${1:-}" in
   db)     start_services; echo "dev.sh: layanan tetap berjalan. Matikan dengan ./dev.sh down." ;;
   admin)  cmd_admin "${2:-}" ;;
   status) require_docker; compose ps ;;
-  logs)   require_docker; compose logs --tail 100 "${2:-postgres}" ;;
+  logs)   require_docker; compose logs --tail 100 postgres ;;
   psql)   require_docker; compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' ;;
-  down)   require_docker; compose down ;;
+  down)   require_docker; compose down --remove-orphans ;;
   reset)  cmd_reset ;;
   *)      usage ;;
 esac

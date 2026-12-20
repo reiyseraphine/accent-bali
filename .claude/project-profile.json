@@ -1,8 +1,8 @@
 {
-  "fingerprint": "package.json:c9caafa8291b|package-lock.json:b9893851c46f|tsconfig.json:ea9b580a26eb|docker-compose.yml:e1dbf617e4e5|.claude/profile-overrides.json:bcf912ed7249",
+  "fingerprint": "package.json:a9fe47b69d3f|package-lock.json:931206f9a892|tsconfig.json:ea9b580a26eb|docker-compose.yml:7177878e4d25|.claude/profile-overrides.json:c17dde0acf4e",
   "profile": {
     "schema_version": 1,
-    "detected_at": "2026-12-20T17:46:58.127Z",
+    "detected_at": "2026-12-20T18:00:22.825Z",
     "root": "/Users/mekari/Desktop/lab/accent-bali",
     "languages": [
       "javascript",
@@ -32,6 +32,6 @@
       "profile-overrides.json applied"
     ],
     "primary": "typescript",
-    "_readme": "Single Astro 5 SSR app with Hono, Prisma, a local Docker Postgres and Mailpit (docker-compose.yml, ./dev.sh); in-app auth, local-disk images, no external services. npm. Only build and dev scripts exist; typecheck (npx tsc --noEmit) covers .ts files, not .astro. No test, lint or format command. Bare ./dev.sh is a foreground server (services + app); ./dev.sh db starts services and syncs the schema only."
+    "_readme": "Single Astro 5 SSR app with Hono, Prisma and a local Docker Postgres (docker-compose.yml, ./dev.sh); in-app auth, local-disk images, email via the Resend SDK. npm. Scripts: build, dev, test (unit + e2e, needs Docker), test:unit. typecheck (npx tsc --noEmit) covers .ts files, not .astro. No lint or format command. Bare ./dev.sh is a foreground server (DB + app); ./dev.sh db starts the DB and syncs the schema only."
   }
 }

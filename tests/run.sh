@@ -6,7 +6,9 @@
 #
 # End-to-end memakai database TERPISAH (accent_bali_test; datanya diberi penanda unik per putaran),
 # folder gambar sementara, dan website di port 4399 — data pengembangan Anda tidak disentuh.
-# Email tertangkap Mailpit seperti biasa; alamat uji memakai domain example.test.
+# Email TIDAK dikirim ke Resend: fungsi pengirim tetap terpanggil, tetapi isinya ditulis ke folder
+# sementara (MAIL_OUTBOX_DIR) supaya pengujian bisa membaca kode OTP. Pengiriman email sendiri
+# tidak diuji.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -37,7 +39,7 @@ PG_PORT=$(env_value POSTGRES_PORT 5433)
 
 # Catat layanan yang sudah berjalan, supaya yang dinyalakan oleh tes saja yang dimatikan lagi.
 was_running=$(docker compose ps -q --status running postgres 2>/dev/null || true)
-docker compose up -d postgres mailpit >/dev/null 2>&1
+docker compose up -d postgres >/dev/null 2>&1
 for _ in $(seq 1 60); do
   status=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)" 2>/dev/null || echo starting)
   [[ "$status" == "healthy" ]] && break
@@ -54,13 +56,11 @@ export DATABASE_URL="postgresql://${PG_USER}:${PG_PASS}@localhost:${PG_PORT}/${T
 node_modules/.bin/prisma db push --skip-generate >/dev/null
 
 UPLOAD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/accent-bali-test-uploads.XXXXXX")
+MAIL_OUTBOX_DIR=$(mktemp -d "${TMPDIR:-/tmp}/accent-bali-test-outbox.XXXXXX")
 LOG=$(mktemp "${TMPDIR:-/tmp}/accent-bali-test-server.XXXXXX")
-export UPLOAD_DIR RUN_ID
-export CONTACT_TO_EMAIL="admin-${RUN_ID}@example.test"
-# Email uji SELALU ke Mailpit, walaupun .env diarahkan ke penyedia sungguhan (mis. Resend):
-# nilai di sini mengalahkan .env, jadi tidak ada email uji yang benar-benar terkirim.
-export SMTP_HOST="localhost" SMTP_PORT="$(env_value MAILPIT_SMTP_PORT 1025)" SMTP_SECURE="false"
-export SMTP_USER="" SMTP_PASS="" MAIL_FROM="Accent Bali Uji <no-reply@example.test>"
+export UPLOAD_DIR RUN_ID MAIL_OUTBOX_DIR
+# Nilai di sini mengalahkan .env: kunci Resend dikosongkan, jadi email uji tidak mungkin terkirim.
+export RESEND_API_KEY="" MAIL_FROM="Accent Bali Uji <no-reply@example.test>"
 export BASE_URL="http://127.0.0.1:${TEST_PORT}"
 
 cleanup() {
@@ -69,7 +69,7 @@ cleanup() {
     kill -TERM -- "-$SERVER_PID" 2>/dev/null || kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -rf "$UPLOAD_DIR"
+  rm -rf "$UPLOAD_DIR" "$MAIL_OUTBOX_DIR"
   if [[ -z "$was_running" ]]; then
     docker compose stop >/dev/null 2>&1 || true
   fi

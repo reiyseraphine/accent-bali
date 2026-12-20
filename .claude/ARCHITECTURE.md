@@ -12,9 +12,9 @@ stack:
   database: postgresql-16-local-docker
   auth: in-app-scrypt-db-sessions-email-otp
   storage: local-disk-uploads
-  mail: smtp-nodemailer-mailpit
+  mail: resend-sdk
   deploy: none-local-docker-compose
-integrations: []
+integrations: [resend]
 ---
 
 # Architecture
@@ -30,18 +30,17 @@ registered-user layer (star ratings, reviews, contact messages, own-activity pag
 dashboard (projects, image galleries, categories, review moderation, messages, user ban/unban).
 All UI copy is Bahasa Indonesia. The database starts empty: no seed data.
 
-**Fully local since 2026-12-21 (owner decision).** No external service: Postgres and Mailpit run in
-Docker, auth is in-app, images live on local disk. Supabase (Auth/Storage/DB) and Resend were
-removed; nothing was migrated from them.
+**Local except email (owner decisions 2026-12-21).** Postgres runs in Docker, auth is in-app, images
+live on local disk; Supabase was removed and nothing was migrated. Email goes through the Resend SDK
+(`resend` 6.42.0, `RESEND_API_KEY` from `.env`); Mailpit/SMTP were removed.
 
 ## Components
 One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 4321. No monorepo.
 
 - `docker-compose.yml` — `postgres` (`postgres:16-alpine`, `127.0.0.1:${POSTGRES_PORT:-5433}`, volume
-  `accent-bali_postgres-data`, `pg_isready` healthcheck) and `mailpit` (`axllent/mailpit:v1.27.0`,
-  SMTP `127.0.0.1:1025`, web inbox `127.0.0.1:8025`, in-memory).
+  `accent-bali_postgres-data`, `pg_isready` healthcheck).
 - `dev.sh` — bare `./dev.sh`: Docker check → `.env` from `.env.example` if missing → `npm install` if
-  needed → compose up postgres+mailpit → wait healthy → `prisma db push` → `npm run dev` in the
+  needed → warn if `RESEND_API_KEY` is empty → compose up postgres → wait healthy → `prisma db push` → `npm run dev` in the
   foreground; Ctrl+C or the app exiting runs `docker compose down` (volume and `uploads/` kept).
   Subcommands: `db`, `admin EMAIL` (psql variable, injection-safe), `status`, `logs [svc]`, `psql`,
   `down`, `reset` (drops the volume and `uploads/` after typed confirmation).
@@ -68,8 +67,11 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   - `otp.ts` — `issueOtp` (6 digits, SHA-256 of `email:code`, 1 h TTL, 60 s resend cooldown,
     invalidates older codes, sends mail), `consumeOtp` (5 attempts, single use, race-safe),
     `issueErrorMessage`.
-  - `mailer.ts` — Nodemailer SMTP transport from `SMTP_*` (default Mailpit `localhost:1025`),
-    `MAIL_FROM`, `escapeHtml`. `email.ts` — contact notification to `CONTACT_TO_EMAIL`.
+  - `mailer.ts` — Resend client (lazy, `RESEND_API_KEY`), `MAIL_FROM` (default
+    `onboarding@resend.dev`); checks the `{ error }` result because the SDK does not throw on API
+    rejections. If `MAIL_OUTBOX_DIR` is set (tests), writes each email as JSON there instead.
+    `email.ts` — contact notification to every active, verified ADMIN's registered email, Reply-To
+    the sender.
   - `image.ts` — Sharp → WebP → `UPLOAD_DIR` (default `./uploads`), `deleteImage`, `readStoredImage`.
   - `prisma.ts` (singleton client), `utils.ts` (slug, date format).
 - `src/components/` — `ProjectCard`, `ProjectForm`, `Stars`, `PasswordField`, `OtpBoxes`,
@@ -91,13 +93,14 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
    sessions, change revokes all but the current one.
 4. Image upload: multipart → Sharp → WebP → `uploads/projects/<uuid>.webp` → URL
    `/uploads/projects/<uuid>.webp` in `project_images`.
-5. Contact form → `contact_messages` row → SMTP notification (failure logged, message kept).
+5. Contact form → `contact_messages` row → Resend notification to admins (failure logged, message kept).
 
 ## Constraints & conventions
 - **Everything is local.** Data in the Docker Postgres and `uploads/` is disposable dev data: agents
   may run `prisma db push` and `./dev.sh db|admin`. `./dev.sh reset` stays the owner's (typed
   confirmation). The pre-bash hook blocks DB-writing commands only if `.env`'s `DATABASE_URL` host is
-  not local. Agents never point `DATABASE_URL`/`SMTP_*` at a non-local service.
+  not local. Agents never point `DATABASE_URL` at a non-local database and never send real email
+  outside an owner-requested check (tests use the outbox).
 - **Auth invariants:** never store or log a plaintext password, session token or OTP; compare with
   `timingSafeEqual`; keep login failure messages identical for unknown email and wrong password;
   emails are stored lowercase (`normalizeEmail`) — every lookup normalises first.
@@ -113,19 +116,20 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
 - **Reviews:** one per user per project; rating 1–5 enforced in the app layer; moderated.
 - **Password rules** live once in `src/lib/auth.ts` and are mirrored by `PasswordField`.
 - **Language:** UI copy, error messages and code comments are Bahasa Indonesia. Harness docs English.
-- **Secrets:** server-only env (`DATABASE_URL`, `SMTP_PASS`) never reaches client code; only
+- **Secrets:** server-only env (`DATABASE_URL`, `RESEND_API_KEY`) never reaches client code; only
   `PUBLIC_*` may (none exist today). `.env` is never committed; `.env.example` holds local-only
   defaults and fake `example.test` addresses.
 - Native packages `sharp` and `@prisma/client` are SSR-external in `astro.config.mjs`; keep them so.
 - No CI/CD, deploy manifests or cloud infra in this repo; local Docker Compose only.
 
 ## Gates available today
-- `npm test` — `tests/run.sh`: Docker Postgres + Mailpit up, separate DB `accent_bali_test` (schema
+- `npm test` — `tests/run.sh`: Docker Postgres up, separate DB `accent_bali_test` (schema
   synced, never reset — Prisma refuses `--force-reset` from AI agents; data is RUN_ID-tagged
   instead), dev server on :4399 with a temp `UPLOAD_DIR`, then `node --test` over
   `tests/unit/*.test.mjs` (pure functions, imports `.ts` via Node type stripping) and
-  `tests/e2e/*.test.mjs` (HTTP with cookie jar; OTP codes from the Mailpit API; fake
-  `example.test` data). 79 tests, ~7 s. Helpers refuse to run unless `DATABASE_URL` is `*_test`.
+  `tests/e2e/*.test.mjs` (HTTP with cookie jar; OTP codes from `MAIL_OUTBOX_DIR`, email itself
+  not tested — owner decision; empty `RESEND_API_KEY`; fake
+  `example.test` data). 78 tests, ~7 s. Helpers refuse to run unless `DATABASE_URL` is `*_test`.
   `npm run test:unit` needs no Docker.
 - `npm run build`, `npx tsc --noEmit` (`.ts` only) — 0 errors.
 - `astro check` — 0 errors; needs `@astrojs/check@0.9.4` + `@astrojs/language-server@2.16.16`

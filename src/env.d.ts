@@ -2,14 +2,12 @@
 
 interface ImportMetaEnv {
   readonly DATABASE_URL: string;
-  /** SMTP untuk email OTP dan notifikasi. Bawaan: Mailpit lokal (localhost:1025). */
-  readonly SMTP_HOST?: string;
-  readonly SMTP_PORT?: string;
-  readonly SMTP_SECURE?: string;
-  readonly SMTP_USER?: string;
-  readonly SMTP_PASS?: string;
+  /** Kunci API Resend untuk mengirim email (kode OTP, notifikasi pesan kontak). */
+  readonly RESEND_API_KEY?: string;
+  /** Pengirim email. Bawaan: Accent Bali <onboarding@resend.dev> */
   readonly MAIL_FROM?: string;
-  readonly CONTACT_TO_EMAIL?: string;
+  /** Hanya untuk pengujian: email ditulis ke folder ini, tidak dikirim. */
+  readonly MAIL_OUTBOX_DIR?: string;
   /** Folder penyimpanan gambar unggahan. Bawaan: ./uploads */
   readonly UPLOAD_DIR?: string;
 }

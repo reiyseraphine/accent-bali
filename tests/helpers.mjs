@@ -1,12 +1,15 @@
-// Alat bantu end-to-end: klien HTTP dengan cookie, pembaca email Mailpit, dan pembuat akun uji.
+// Alat bantu end-to-end: klien HTTP dengan cookie, pembaca kode OTP, dan pembuat akun uji.
 // Semua data uji palsu (domain example.test) dan hanya masuk ke database uji.
 import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import pkg from '@prisma/client';
 
 const { PrismaClient } = pkg;
 
 export const BASE = process.env.BASE_URL;
-export const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025';
+// Server uji menulis email ke folder ini alih-alih mengirimnya lewat Resend (lihat src/lib/mailer.ts).
+export const OUTBOX = process.env.MAIL_OUTBOX_DIR;
 // Setiap berkas uji berjalan di prosesnya sendiri: pid membuat penanda unik antarberkas.
 export const RUN = `${process.env.RUN_ID ?? Date.now().toString(36)}${process.pid.toString(36)}`;
 export const E2E = Boolean(BASE);
@@ -80,23 +83,26 @@ export class Client {
   delete(path, opts) { return this.request('DELETE', path, opts); }
 }
 
-/** Email terbaru untuk alamat `to` (opsional: subjek mengandung `subject`). Menunggu hingga ~5 detik. */
-export async function latestMail(to, { subject } = {}) {
-  for (let i = 0; i < 25; i += 1) {
-    const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`);
-    const list = await res.json();
-    const hit = (list.messages ?? []).find((m) => !subject || m.Subject.includes(subject));
-    if (hit) return (await fetch(`${MAILPIT}/api/v1/message/${hit.ID}`)).json();
-    await new Promise((r) => setTimeout(r, 200));
+/**
+ * Email terbaru di folder outbox untuk alamat `to` (opsional: subjek mengandung `subject`).
+ * Hanya dipakai untuk mengambil kode OTP; isi dan pengiriman email tidak diuji.
+ */
+async function latestOutboxMail(to, subject) {
+  assert.ok(OUTBOX, 'MAIL_OUTBOX_DIR kosong — jalankan lewat: npm test');
+  const names = (await readdir(OUTBOX)).filter((n) => n.endsWith('.json')).sort().reverse();
+  for (const name of names) {
+    const mail = JSON.parse(await readFile(path.join(OUTBOX, name), 'utf8'));
+    const recipients = [mail.to].flat();
+    if (recipients.includes(to) && (!subject || mail.subject.includes(subject))) return mail;
   }
   return null;
 }
 
 /** Kode OTP 6 digit dari email terbaru untuk `to`. */
 export async function latestCode(to, subject) {
-  const mail = await latestMail(to, { subject });
+  const mail = await latestOutboxMail(to, subject);
   assert.ok(mail, `tidak ada email untuk ${to}`);
-  const m = mail.HTML.match(/<strong>(\d{6})<\/strong>/);
+  const m = mail.html.match(/<strong>(\d{6})<\/strong>/);
   assert.ok(m, 'email tidak berisi kode 6 digit');
   return m[1];
 }

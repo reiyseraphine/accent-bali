@@ -12,31 +12,34 @@ Panduan pemasangan langkah demi langkah ada di [SETUP.md](./SETUP.md); daftar en
 ## 1. Gambaran besar
 
 ```
-                    ┌─────────────────────────────── laptop pengembang ──────────────────────────────┐
-                    │                                                                                │
- Browser ── HTTP ──►│  Website Astro 5 (Node, localhost:4321)                                        │
- (Guest/User/Admin) │   ├─ Halaman .astro (dirender di server)                                       │
-                    │   ├─ Middleware ── baca cookie sesi → profil, peran, status dibekukan          │
-                    │   ├─ /api/*     ──► Hono (REST API) ── Zod (validasi)                          │
-                    │   └─ /uploads/* ──► berkas gambar dari folder uploads/                         │
-                    │          │                          │                        │                 │
-                    │          ▼ Prisma ORM               ▼ SMTP (Nodemailer)      ▼ Sharp → WebP    │
-                    │   ┌──────────────────────┐  ┌──────────────────────┐  ┌──────────────────┐     │
-                    │   │ Docker: PostgreSQL 16 │  │ Docker: Mailpit       │  │ folder uploads/  │     │
-                    │   │ localhost:5433        │  │ SMTP :1025, UI :8025  │  │ (disk lokal)     │     │
-                    │   └──────────────────────┘  └──────────────────────┘  └──────────────────┘     │
-                    │                ▲ semua dinyalakan/dimatikan oleh ./dev.sh                     │
-                    └────────────────────────────────────────────────────────────────────────────────┘
+                    ┌──────────────────────────── laptop pengembang ─────────────────────────────┐
+                    │                                                                            │
+ Browser ── HTTP ──►│  Website Astro 5 (Node, localhost:4321)                                    │
+ (Guest/User/Admin) │   ├─ Halaman .astro (dirender di server)                                   │
+                    │   ├─ Middleware ── baca cookie sesi → profil, peran, status dibekukan      │
+                    │   ├─ /api/*     ──► Hono (REST API) ── Zod (validasi)                      │
+                    │   └─ /uploads/* ──► berkas gambar dari folder uploads/                     │
+                    │          │                                              │                  │
+                    │          ▼ Prisma ORM                                   ▼ Sharp → WebP     │
+                    │   ┌──────────────────────┐                       ┌──────────────────┐      │
+                    │   │ Docker: PostgreSQL 16 │ ◄── ./dev.sh          │ folder uploads/  │      │
+                    │   │ localhost:5433        │                       │ (disk lokal)     │      │
+                    │   └──────────────────────┘                       └──────────────────┘      │
+                    └──────────────────────────────────────┬─────────────────────────────────────┘
+                                                           │ internet (HTTPS, RESEND_API_KEY)
+                                                           ▼
+                                              Resend — kirim email kode OTP
+                                              dan notifikasi pesan kontak
 ```
 
 Sistem ini adalah **satu aplikasi** (monolit): halaman web dan API berada di project yang sama dan
-berjalan dalam satu proses Node. **Tidak ada layanan online yang dibutuhkan** — semuanya berjalan
-di laptop:
+berjalan dalam satu proses Node. Semuanya berjalan di laptop, **kecuali pengiriman email** yang
+memakai layanan online Resend:
 
 | Bagian | Di mana | Fungsinya |
 |---|---|---|
 | **PostgreSQL** | Container Docker | Seluruh data: akun, sesi login, kode OTP, kategori, proyek, gambar, ulasan, pesan |
-| **Mailpit** | Container Docker | Menangkap semua email (kode OTP, notifikasi pesan kontak) dan menampilkannya di http://localhost:8025. Tidak ada email yang benar-benar terkirim ke internet |
+| **Resend** | Layanan online (resend.com) | Mengirim email sungguhan: kode OTP ke email akun yang mendaftar, notifikasi pesan kontak ke email terdaftar setiap admin |
 | **Folder `uploads/`** | Disk laptop, di dalam project | Berkas gambar proyek (WebP) |
 
 ---
@@ -51,7 +54,7 @@ di laptop:
 | ORM | Prisma 6 | Penghubung kode TypeScript dengan PostgreSQL |
 | Database | PostgreSQL 16 (Docker) | Penyimpanan data utama |
 | Autentikasi | Buatan sendiri (modul `crypto` bawaan Node) | Hash kata sandi scrypt, sesi login, kode OTP |
-| Email | Nodemailer (SMTP) + Mailpit | Kirim kode OTP dan notifikasi; Mailpit menangkapnya saat pengembangan |
+| Email | Resend (paket `resend`) | Kirim kode OTP dan notifikasi pesan kontak |
 | Gambar | Sharp | Mengubah unggahan menjadi WebP yang lebih kecil |
 | Bahasa | TypeScript | Seluruh kode |
 
@@ -61,7 +64,7 @@ di laptop:
 
 ```
 accent-bali/
-├── docker-compose.yml     Definisi container PostgreSQL dan Mailpit
+├── docker-compose.yml     Definisi container PostgreSQL
 ├── dev.sh                 Satu perintah untuk menyalakan semua layanan + website
 ├── .env.example           Templat konfigurasi (disalin menjadi .env, tidak masuk Git)
 ├── uploads/               Gambar yang diunggah (dibuat otomatis, tidak masuk Git)
@@ -75,7 +78,7 @@ accent-bali/
     │   ├── auth.ts        Syarat kata sandi, hash & cek kata sandi (scrypt)
     │   ├── session.ts     Membuat, membaca, dan menghapus sesi login
     │   ├── otp.ts         Membuat, mengirim, dan mencocokkan kode OTP 6 digit
-    │   ├── mailer.ts      Pengiriman email lewat SMTP
+    │   ├── mailer.ts      Pengiriman email lewat Resend
     │   ├── email.ts       Isi email notifikasi pesan kontak
     │   ├── image.ts       Sharp → WebP → simpan/hapus/baca di folder uploads/
     │   └── utils.ts       Slug dan format tanggal
@@ -147,7 +150,7 @@ kapan saja dengan `./dev.sh reset`.
 ### 6.3 Daftar dan verifikasi email
 ```
 /daftar ── nama, email, kata sandi ──► profiles (password_hash, email_verified_at = kosong)
-                                       └─► otp_codes (hash kode) ──► email kode ke Mailpit
+                                       └─► otp_codes (hash kode) ──► email kode via Resend
 /verifikasi ── kode 6 digit ──► cocok? ──► email_verified_at diisi ──► sesi dibuat ──► masuk
 ```
 Akun yang belum diverifikasi belum bisa masuk; halaman masuk mengarahkannya ke `/verifikasi`.
@@ -167,8 +170,9 @@ Admin mengunggah → **Sharp** mengubah ke WebP (maks. 1800 px) → disimpan seb
 → disajikan oleh `src/pages/uploads/[...path].ts`.
 
 ### 6.7 Pesan kontak
-Pengguna mengirim formulir → baris baru di `contact_messages` → email notifikasi ke
-`CONTACT_TO_EMAIL` (tertangkap di Mailpit). Bila email gagal terkirim, pesan tetap tersimpan.
+Pengguna mengirim formulir (email pengirim otomatis terisi email akunnya) → baris baru di
+`contact_messages` → email notifikasi via Resend ke **email terdaftar setiap administrator** aktif,
+dengan Reply-To ke pengirim. Bila email gagal terkirim, pesan tetap tersimpan.
 
 ---
 
@@ -196,7 +200,6 @@ Aturan yang dijaga di kode:
 | Layanan | Image | Port (hanya `127.0.0.1`) | Data |
 |---|---|---|---|
 | `postgres` | `postgres:16-alpine` | `5433` → 5432 | Volume `accent-bali_postgres-data` (tetap ada walau container dimatikan) |
-| `mailpit` | `axllent/mailpit:v1.27.0` | `1025` (SMTP), `8025` (kotak masuk web) | Hanya di memori; email hilang saat container mati |
 
 Port hanya dibuka di `127.0.0.1`, jadi tidak bisa diakses dari jaringan lain. Port 5433 dipilih agar
 tidak bentrok dengan PostgreSQL lain di laptop. `healthcheck` (`pg_isready`) memberi tahu kapan
@@ -210,7 +213,7 @@ database siap.
   ├─ 1. cek Docker terpasang dan berjalan
   ├─ 2. buat .env dari .env.example bila belum ada
   ├─ 3. npm install bila node_modules belum ada
-  ├─ 4. docker compose up -d postgres mailpit  →  tunggu Postgres "healthy"
+  ├─ 4. docker compose up -d postgres  →  tunggu Postgres "healthy"
   ├─ 5. prisma db push  (samakan tabel + buat ulang Prisma Client)
   └─ 6. npm run dev  (website di localhost:4321, di latar depan)
            │
@@ -228,7 +231,7 @@ berjalan di latar belakang.
 | `./dev.sh admin EMAIL` | Jadikan akun EMAIL administrator |
 | `npm test` | Seluruh pengujian otomatis (lihat bagian 9) |
 | `./dev.sh status` | Status container |
-| `./dev.sh logs [postgres\|mailpit]` | 100 baris log terakhir |
+| `./dev.sh logs` | 100 baris log terakhir database |
 | `./dev.sh psql` | Konsol SQL ke database lokal |
 | `./dev.sh down` | Matikan container (data tetap) |
 | `./dev.sh reset` | Hapus data database dan folder `uploads/` (minta konfirmasi), lalu mulai kosong |
@@ -239,14 +242,17 @@ berjalan di latar belakang.
 |---|---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Container PostgreSQL | `accent` / `accent_dev` / `accent_bali` / `5433` |
 | `DATABASE_URL` | Alamat database untuk Prisma; harus cocok dengan empat nilai di atas | — |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Server email | Mailpit: `localhost`, `1025`, tanpa login |
-| `MAIL_FROM` | Pengirim email | `Accent Bali <no-reply@example.test>` |
-| `CONTACT_TO_EMAIL` | Penerima notifikasi pesan kontak | `admin@example.test` |
-| `MAILPIT_SMTP_PORT`, `MAILPIT_UI_PORT` | Port Mailpit di laptop | `1025`, `8025` |
+| `RESEND_API_KEY` | Kunci API Resend untuk mengirim email | — (wajib diisi sendiri) |
+| `MAIL_FROM` | Pengirim email | `Accent Bali <onboarding@resend.dev>` |
+| `MAIL_OUTBOX_DIR` | Hanya untuk pengujian: email ditulis ke folder, tidak dikirim | — |
 | `UPLOAD_DIR` | Folder gambar | `uploads` |
 
-`.env` tidak pernah masuk Git. Semua nilai bawaan di `.env.example` hanya untuk laptop sendiri dan
-tidak membuka akses ke luar.
+`.env` tidak pernah masuk Git, dan kunci API **tidak pernah** ditulis di kode. Penerima email tidak
+diatur di `.env`: kode OTP dikirim ke email akun itu sendiri, notifikasi ke email terdaftar admin.
+
+> Dengan pengirim `onboarding@resend.dev`, Resend kemungkinan hanya mengirim ke email pemilik akun
+> Resend. Agar email sampai ke pengguna lain, verifikasi domain sendiri di Resend lalu ganti
+> `MAIL_FROM`.
 
 ---
 
@@ -256,16 +262,18 @@ tidak membuka akses ke luar.
 
 ```
 npm test
-  ├─ nyalakan Postgres + Mailpit (bila belum)
+  ├─ nyalakan Postgres (bila belum)
   ├─ siapkan database accent_bali_test (terpisah dari data pengembangan) + samakan tabel
-  ├─ nyalakan website uji di port 4399 dengan folder gambar sementara
+  ├─ nyalakan website uji di port 4399 dengan folder gambar & folder email sementara
   ├─ node --test  →  tests/unit/*.test.mjs  +  tests/e2e/*.test.mjs
   └─ matikan website uji, hapus folder sementara (container yang tadinya mati dimatikan lagi)
 ```
 
 - **Unit** (`tests/unit/`) menguji fungsi murni: syarat & hash kata sandi, slug, UUID, alamat aman.
 - **End-to-end** (`tests/e2e/`) memakai website sungguhan lewat HTTP, persis seperti browser:
-  menyimpan cookie, mengirim formulir, membaca kode OTP dari API Mailpit.
+  menyimpan cookie, mengirim formulir, membaca kode OTP dari folder email sementara.
+- **Email tidak diuji.** Fungsi pengirim tetap terpanggil, tetapi server uji menulis email ke
+  folder sementara (`MAIL_OUTBOX_DIR`) dan kunci Resend dikosongkan, jadi tidak ada email terkirim.
 - Setiap putaran memberi penanda unik pada datanya (email `…@example.test`, judul proyek), jadi
   data dari putaran sebelumnya tidak mengganggu dan database uji tidak perlu dikosongkan.
 - Pengujian menolak berjalan bila `DATABASE_URL` bukan database `*_test`.
@@ -274,7 +282,7 @@ npm test
 
 Arsitektur ini tidak terikat pada layanan tertentu. Untuk server sungguhan cukup:
 - `DATABASE_URL` diarahkan ke PostgreSQL server,
-- `SMTP_*` diisi penyedia email sungguhan (bukan Mailpit),
+- `MAIL_FROM` memakai domain sendiri yang sudah diverifikasi di Resend,
 - `UPLOAD_DIR` diarahkan ke folder yang tetap ada (tidak terhapus saat aplikasi diperbarui) dan
   ikut dicadangkan.
 

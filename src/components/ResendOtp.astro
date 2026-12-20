@@ -1,0 +1,53 @@
+---
+interface Props {
+  /** Isian tersembunyi yang dikirim ulang ke server, mis. { action: 'kirim' }. */
+  fields: Record<string, string>;
+  /** Kunci penyimpanan hitung mundur, dibedakan per alur (daftar / lupa sandi). */
+  cooldownKey: string;
+  /** true bila kode baru saja dikirim, sehingga hitung mundur dimulai. */
+  justSent?: boolean;
+}
+
+const { fields, cooldownKey, justSent = false } = Astro.props;
+---
+
+<div class="resend">
+  <span class="muted">Belum menerima kode?</span>
+  <form method="POST" data-resend={cooldownKey} data-just-sent={justSent ? '1' : '0'}>
+    {Object.entries(fields).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+    <button type="submit" class="resend-btn" data-resend-btn>Kirim ulang kode</button>
+  </form>
+</div>
+
+<script>
+  const JEDA = 60_000; // satu menit
+
+  document.querySelectorAll<HTMLFormElement>('[data-resend]').forEach((form) => {
+    const kunci = `otp-cooldown:${form.dataset.resend}`;
+    const tombol = form.querySelector<HTMLButtonElement>('[data-resend-btn]')!;
+
+    // Kode baru saja dikirim server: mulai hitung mundur dari sekarang.
+    if (form.dataset.justSent === '1') sessionStorage.setItem(kunci, String(Date.now()));
+
+    const tick = () => {
+      const mulai = Number(sessionStorage.getItem(kunci) ?? 0);
+      const sisa = Math.ceil((mulai + JEDA - Date.now()) / 1000);
+
+      if (sisa > 0) {
+        tombol.disabled = true;
+        tombol.textContent = `Kirim ulang kode dalam ${sisa} detik`;
+        setTimeout(tick, 1000);
+      } else {
+        tombol.disabled = false;
+        tombol.textContent = 'Kirim ulang kode';
+      }
+    };
+
+    form.addEventListener('submit', () => {
+      sessionStorage.setItem(kunci, String(Date.now()));
+      tombol.textContent = 'Mengirim…';
+    });
+
+    tick();
+  });
+</script>

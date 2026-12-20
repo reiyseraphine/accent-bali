@@ -1,0 +1,150 @@
+---
+import MainLayout from '../../layouts/MainLayout.astro';
+import ProjectCard from '../../components/ProjectCard.astro';
+import { prisma } from '../../lib/prisma';
+
+const params = Astro.url.searchParams;
+const activeCat = params.get('kategori') ?? '';
+const q = params.get('q') ?? '';
+const page = Math.max(Number(params.get('hal') ?? '1'), 1);
+const perPage = 9;
+
+const where: any = { isPublished: true };
+if (activeCat) where.category = { slug: activeCat };
+if (q) {
+  where.OR = [
+    { title: { contains: q, mode: 'insensitive' } },
+    { summary: { contains: q, mode: 'insensitive' } },
+    { location: { contains: q, mode: 'insensitive' } },
+  ];
+}
+
+const [categories, projects, total] = await Promise.all([
+  // Kategori yang belum dipakai proyek terbit manapun tidak ditampilkan dulu;
+  // otomatis muncul begitu ada satu proyek terbit yang memakainya.
+  prisma.category.findMany({
+    where: { projects: { some: { isPublished: true } } },
+    orderBy: { name: 'asc' },
+  }),
+  prisma.project.findMany({
+    where,
+    include: { category: true, images: { orderBy: { sortOrder: 'asc' }, take: 6 } },
+    orderBy: { createdAt: 'desc' },
+    skip: (page - 1) * perPage,
+    take: perPage,
+  }),
+  prisma.project.count({ where }),
+]);
+
+const totalPages = Math.max(Math.ceil(total / perPage), 1);
+const buildUrl = (patch: Record<string, string>) => {
+  const sp = new URLSearchParams(params);
+  Object.entries(patch).forEach(([k, v]) => (v ? sp.set(k, v) : sp.delete(k)));
+  return `/portfolio?${sp.toString()}`;
+};
+---
+
+<MainLayout title="portfolio" description="Kumpulan proyek arsitektur dan interior yang telah dikerjakan Accent Bali Architecture.">
+  <section class="section wrap">
+    <div class="page-head">
+      <p class="annot">Indeks Proyek</p>
+      <h1 class="page-title">Proyek</h1>
+      <p class="lede">
+        Setiap proyek di bawah ini memuat galeri gambar dan deskripsi tentang proyek tersebut.
+      </p>
+    </div>
+
+    <div class="filters">
+      <div class="chips">
+        <a href="/portfolio" class:list={['chip', { on: !activeCat }]}>Semua</a>
+        {categories.map((c) => (
+          <a href={buildUrl({ kategori: c.slug, hal: '' })} class:list={['chip', { on: activeCat === c.slug }]}>
+            {c.name}
+          </a>
+        ))}
+      </div>
+
+      <form method="GET" action="/portfolio" class="search">
+        {activeCat && <input type="hidden" name="kategori" value={activeCat} />}
+        <input type="search" name="q" value={q} placeholder="Cari judul atau lokasi" class="input search-input" aria-label="Cari proyek" />
+        <button type="submit" class="btn btn-sm">Cari</button>
+      </form>
+    </div>
+
+    <p class="annot annot-muted count-line">
+      {total} proyek ditemukan{q && ` untuk “${q}”`}
+    </p>
+
+    {projects.length > 0 ? (
+      <>
+        <div class="grid-3">
+          {projects.map((p, i) => <ProjectCard project={p} index={(page - 1) * perPage + i} />)}
+        </div>
+
+        {totalPages > 1 && (
+          <nav class="pager" aria-label="Navigasi halaman">
+            {page > 1 && <a href={buildUrl({ hal: String(page - 1) })} class="btn btn-ghost btn-sm">← Sebelumnya</a>}
+            <span class="annot annot-muted">Halaman {page} dari {totalPages}</span>
+            {page < totalPages && <a href={buildUrl({ hal: String(page + 1) })} class="btn btn-ghost btn-sm">Berikutnya →</a>}
+          </nav>
+        )}
+      </>
+    ) : (
+      <div class="empty">
+        <p>Tidak ada proyek yang cocok dengan pencarian ini.</p>
+        <a href="/portfolio" class="btn btn-sm btn-ghost">Tampilkan semua</a>
+      </div>
+    )}
+  </section>
+</MainLayout>
+
+<style>
+  .page-head { max-width: 44rem; margin-bottom: var(--sp-12); }
+  .page-title { margin: var(--sp-4) 0 var(--sp-6); }
+
+  .filters {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--sp-6);
+    flex-wrap: wrap;
+    padding-bottom: var(--sp-4);
+    border-bottom: var(--hairline);
+  }
+
+  .chips { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+
+  .chip {
+    padding: 0.35rem 0.9rem;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    border: 1px solid rgba(22, 21, 15, 0.22);
+    transition: all 0.3s var(--ease);
+  }
+
+  .chip:hover { border-color: var(--ink); }
+  .chip.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+  .search { display: flex; gap: var(--sp-3); align-items: flex-end; }
+  .search-input { width: min(15rem, 50vw); padding-block: 0.4rem; }
+
+  .count-line { display: block; margin: var(--sp-6) 0 var(--sp-8); }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: var(--sp-12) var(--sp-6);
+  }
+
+  .pager {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--sp-6);
+    margin-top: var(--sp-16);
+    padding-top: var(--sp-8);
+    border-top: var(--hairline);
+  }
+</style>

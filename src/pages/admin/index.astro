@@ -1,0 +1,127 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { prisma } from '../../lib/prisma';
+import { formatDate } from '../../lib/utils';
+
+const [projects, published, pendingReviews, users, banned, unread, recent] = await Promise.all([
+  prisma.project.count(),
+  prisma.project.count({ where: { isPublished: true } }),
+  prisma.review.count({ where: { status: 'PENDING' } }),
+  prisma.profile.count(),
+  prisma.profile.count({ where: { isBanned: true } }),
+  prisma.contactMessage.count({ where: { isRead: false } }),
+  prisma.project.findMany({
+    include: { category: true },
+    orderBy: { updatedAt: 'desc' },
+    take: 5,
+  }),
+]);
+
+const stats = [
+  { label: 'Total proyek', value: projects, note: `${published} terpublikasi`, href: '/admin/proyek' },
+  { label: 'Ulasan menunggu', value: pendingReviews, note: 'perlu ditinjau', href: '/admin/ulasan' },
+  { label: 'Pesan belum dibaca', value: unread, note: 'dari formulir kontak', href: '/admin/pesan' },
+  { label: 'Pengguna terdaftar', value: users, note: `${banned} dibekukan`, href: '/admin/pengguna' },
+];
+---
+
+<AdminLayout title="Ringkasan">
+  <header class="spread page-top">
+    <div>
+      <p class="annot">Dashboard</p>
+      <h1 class="h-title">Ringkasan</h1>
+      <p class="muted sub">Semua pengelolaan website dilakukan dari halaman ini.</p>
+    </div>
+    <a href="/admin/proyek/baru" class="btn btn-sm">+ Proyek baru</a>
+  </header>
+
+  <div class="stats">
+    {stats.map((s) => (
+      <a href={s.href} class="stat">
+        <p class="annot">{s.label}</p>
+        <p class="stat-num">{s.value}</p>
+        <p class="stat-note">{s.note}</p>
+      </a>
+    ))}
+  </div>
+
+  <section class="panel">
+    <div class="spread panel-head">
+      <h2 class="panel-title">Proyek terakhir diubah</h2>
+      <a href="/admin/proyek" class="annot link-u">Semua proyek →</a>
+    </div>
+
+    {recent.length > 0 ? (
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr><th>Judul</th><th>Kategori</th><th>Status</th><th>Diperbarui</th><th>Aksi</th></tr>
+          </thead>
+          <tbody>
+            {recent.map((p) => (
+              <tr>
+                <td><strong>{p.title}</strong></td>
+                <td class="muted">{p.category.name}</td>
+                <td>
+                  <span class:list={['badge', p.isPublished ? 'badge-approved' : 'badge-draft']}>
+                    {p.isPublished ? 'Terbit' : 'Draf'}
+                  </span>
+                </td>
+                <td class="muted">{formatDate(p.updatedAt)}</td>
+                <td>
+                  <div class="row" style="gap:.75rem">
+                    <a href={`/admin/proyek/${p.id}`} class="annot link-u">Ubah</a>
+                    <a
+                      href={`/portfolio/${p.slug}?dari=${encodeURIComponent('/admin')}`}
+                      class="annot link-u"
+                    >
+                      Lihat di website
+                    </a>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="empty">
+        <p>Belum ada proyek. Mulai dengan menambahkan proyek pertama.</p>
+        <a href="/admin/proyek/baru" class="btn btn-sm">Tambah proyek</a>
+      </div>
+    )}
+  </section>
+</AdminLayout>
+
+<style>
+  .page-top { margin-bottom: var(--sp-12); }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: var(--sp-4);
+    margin-bottom: var(--sp-12);
+  }
+
+  .stat {
+    padding: var(--sp-6);
+    border: var(--hairline);
+    background: rgba(255, 255, 255, 0.4);
+    transition: border-color 0.3s var(--ease);
+  }
+
+  .stat:hover { border-color: var(--brass); }
+
+  .stat-num {
+    font-family: var(--font-display);
+    font-size: 2.6rem;
+    font-weight: 300;
+    line-height: 1.1;
+    margin: var(--sp-2) 0;
+  }
+
+  .stat-note { font-size: 0.8rem; opacity: 0.55; }
+
+  .link-u { border-bottom: 1px solid transparent; }
+  .link-u:hover { border-bottom-color: var(--brass); }
+</style>

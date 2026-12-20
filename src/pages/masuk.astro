@@ -1,0 +1,124 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+import PasswordField from '../components/PasswordField.astro';
+import FormGuard from '../components/FormGuard.astro';
+import { supabaseServer } from '../lib/supabase';
+import { ensureProfile, isValidEmail } from '../lib/auth';
+
+const nextParam = Astro.url.searchParams.get('next') ?? '';
+const tujuan = nextParam.startsWith('/') ? nextParam : '/';
+
+if (Astro.locals.userId) {
+  return Astro.redirect(Astro.locals.role === 'ADMIN' ? '/admin' : tujuan);
+}
+
+// Nilai dipertahankan agar pengguna tidak perlu mengetik ulang.
+let email = '';
+let error: string | null = null;
+const fieldError: Record<string, string> = {};
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  email = String(form.get('email') ?? '').trim();
+  const password = String(form.get('password') ?? '');
+
+  if (!email) fieldError.email = 'Email wajib diisi.';
+  else if (!isValidEmail(email)) fieldError.email = 'Email belum berupa alamat yang benar.';
+  if (!password) fieldError.password = 'Kata sandi wajib diisi.';
+
+  if (Object.keys(fieldError).length === 0) {
+    const supabase = supabaseServer(Astro.cookies);
+    const { data, error: authError } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (authError) {
+      const pesan = authError.message.toLowerCase();
+      if (pesan.includes('not confirmed')) {
+        return Astro.redirect(`/verifikasi?email=${encodeURIComponent(email)}&belum=1`);
+      }
+      error = pesan.includes('invalid login')
+        ? 'Email atau kata sandi salah. Silakan coba lagi.'
+        : 'Tidak dapat masuk saat ini. Coba beberapa saat lagi.';
+    } else if (data.user) {
+      // Profil dipastikan ada, termasuk untuk akun yang dibuat manual di Supabase.
+      const profile = await ensureProfile(data.user);
+
+      if (profile.isBanned) {
+        await supabase.auth.signOut();
+        return Astro.redirect('/akun-dibekukan');
+      }
+
+      // Administrator langsung dibawa ke dashboard, bukan ke halaman depan.
+      return Astro.redirect(profile.role === 'ADMIN' ? '/admin' : tujuan);
+    }
+  }
+}
+---
+
+<MainLayout title="Masuk">
+  <section class="auth wrap">
+    <div class="auth-card">
+      <p class="annot">Akun</p>
+      <h1 class="auth-title">Masuk</h1>
+      <p class="auth-sub muted">Masuk untuk memberi ulasan dan mengirim pesan.</p>
+
+      {error && <div class="alert alert-error">{error}</div>}
+
+      {Astro.url.searchParams.get('ok') === 'reset' && (
+        <div class="alert alert-ok">Kata sandi berhasil diatur ulang. Silakan masuk.</div>
+      )}
+
+      {Astro.url.searchParams.get('ok') === 'daftar' && (
+        <div class="alert alert-ok">Email terverifikasi. Silakan masuk dengan akun baru Anda.</div>
+      )}
+
+      <form method="POST" data-validate>
+        <div class="field">
+          <label for="email">Email</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            class="input"
+            value={email}
+            autocomplete="email"
+            data-check="required email"
+            data-label="Email"
+          />
+          <p class="field-error" data-error-for="email">{fieldError.email}</p>
+        </div>
+
+        <PasswordField
+          id="password"
+          name="password"
+          label="Kata sandi"
+          autocomplete="current-password"
+          error={fieldError.password}
+        />
+
+        <button type="submit" class="btn auth-btn">Masuk</button>
+
+        <p class="lupa">
+          <a href="/lupa-password" class="link-u">Lupa kata sandi?</a>
+        </p>
+      </form>
+
+      <p class="auth-alt">
+        Belum punya akun? <a href="/daftar" class="link-u">Daftar di sini</a>
+      </p>
+    </div>
+  </section>
+
+  <FormGuard />
+</MainLayout>
+
+<style>
+  .lupa {
+    margin-top: var(--sp-4);
+    text-align: center;
+    font-size: 0.9rem;
+    opacity: 0.7;
+  }
+</style>

@@ -1,0 +1,140 @@
+// Sistem Informasi Manajemen Portofolio - Accent Bali Architecture
+// Skema ini adalah sumber kebenaran (single source of truth) struktur database.
+// Diagram ERD di laporan diturunkan dari file ini.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// Profil pengguna. Autentikasi (password, session) ditangani Supabase Auth;
+/// tabel ini menyimpan data tambahan + peran (role) untuk otorisasi.
+model Profile {
+  id        String    @id @db.Uuid // sama dengan auth.users.id milik Supabase
+  email     String    @unique
+  fullName  String    @map("full_name")
+  role      Role      @default(USER)
+  isBanned  Boolean   @default(false) @map("is_banned")
+  bannedAt  DateTime? @map("banned_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  projects Project[]
+  reviews  Review[]
+  messages ContactMessage[]
+
+  @@map("profiles")
+}
+
+/// Kategori proyek (mis. Villa, Rumah Tinggal, Komersial, Interior).
+model Category {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  projects Project[]
+
+  @@map("categories")
+}
+
+/// Proyek portofolio yang dikelola admin.
+model Project {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String
+  slug        String   @unique
+  summary     String   @db.Text // deskripsi proyek: tampil di kartu daftar dan halaman detail
+  location    String
+  year        Int
+  clientName  String?  @map("client_name")
+  isPublished Boolean  @default(false) @map("is_published")
+  coverUrl    String?  @map("cover_url")
+
+  categoryId String   @map("category_id") @db.Uuid
+  category   Category @relation(fields: [categoryId], references: [id])
+
+  authorId String?  @map("author_id") @db.Uuid
+  author   Profile? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  images  ProjectImage[]
+  reviews Review[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([categoryId])
+  @@index([isPublished])
+  @@map("projects")
+}
+
+/// Galeri gambar milik satu proyek (upload multiple images).
+model ProjectImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  url       String
+  caption   String?
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  projectId String  @map("project_id") @db.Uuid
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@map("project_images")
+}
+
+/// Penilaian bintang (1-5) dan ulasan dari pengguna terdaftar.
+/// Wajib melalui moderasi admin sebelum tampil di website.
+model Review {
+  id        String       @id @default(uuid()) @db.Uuid
+  rating    Int // 1..5, divalidasi di layer aplikasi
+  comment   String       @db.Text
+  status    ReviewStatus @default(PENDING)
+  createdAt DateTime     @default(now()) @map("created_at")
+  updatedAt DateTime     @updatedAt @map("updated_at")
+
+  projectId String  @map("project_id") @db.Uuid
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  authorId String  @map("author_id") @db.Uuid
+  author   Profile @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  // Satu pengguna hanya boleh satu ulasan per proyek
+  @@unique([projectId, authorId])
+  @@index([status])
+  @@map("reviews")
+}
+
+/// Pesan masuk dari formulir kontak.
+/// authorId diisi agar pengguna bisa melihat riwayat pesan yang pernah ia kirim.
+model ContactMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  email     String
+  phone     String?
+  subject   String
+  message   String   @db.Text
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  authorId String?  @map("author_id") @db.Uuid
+  author   Profile? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([authorId])
+  @@map("contact_messages")
+}

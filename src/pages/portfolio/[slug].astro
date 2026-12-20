@@ -1,0 +1,606 @@
+---
+import MainLayout from '../../layouts/MainLayout.astro';
+import Stars from '../../components/Stars.astro';
+import { prisma } from '../../lib/prisma';
+import { formatDate } from '../../lib/utils';
+
+const { slug } = Astro.params;
+const { userId, role } = Astro.locals;
+const isAdmin = role === 'ADMIN';
+
+// Dikirim tombol "Lihat di website" dari dashboard admin / halaman aktivitas.
+const sorot = Astro.url.searchParams.get('sorot') ?? '';
+const dariParam = Astro.url.searchParams.get('dari') ?? '';
+const kembaliKe = dariParam.startsWith('/') ? dariParam : '';
+
+const project = await prisma.project.findUnique({
+  where: { slug: slug! },
+  include: {
+    category: true,
+    images: { orderBy: { sortOrder: 'asc' } },
+    reviews: {
+      // Admin melihat semua ulasan agar tombol "Lihat di website" pada
+      // dashboard selalu mengarah ke ulasan yang benar, termasuk yang
+      // masih menunggu persetujuan.
+      where: isAdmin ? {} : { status: 'APPROVED', author: { isBanned: false } },
+      include: { author: { select: { fullName: true, isBanned: true } } },
+      orderBy: { createdAt: 'desc' },
+    },
+  },
+});
+
+if (!project || (!project.isPublished && !isAdmin)) {
+  return Astro.redirect('/portfolio');
+}
+
+// Rata-rata bintang hanya menghitung ulasan yang benar-benar tampil publik.
+const disetujui = project.reviews.filter((r) => r.status === 'APPROVED' && !r.author.isBanned);
+const avgRating = disetujui.length
+  ? disetujui.reduce((s, r) => s + r.rating, 0) / disetujui.length
+  : null;
+
+const myReview = userId
+  ? await prisma.review.findUnique({
+      where: { projectId_authorId: { projectId: project.id, authorId: userId } },
+    })
+  : null;
+
+const related = await prisma.project.findMany({
+  where: { isPublished: true, categoryId: project.categoryId, NOT: { id: project.id } },
+  include: { category: true, images: { orderBy: { sortOrder: 'asc' }, take: 1 } },
+  take: 3,
+});
+
+// Jumlah ulasan per bintang, ditampilkan di pilihan penyaring.
+const jumlahPerBintang = [5, 4, 3, 2, 1].map((n) => ({
+  n,
+  jumlah: project.reviews.filter((r) => r.rating === n).length,
+}));
+
+const specs = [
+  { label: 'Kategori', value: project.category.name },
+  { label: 'Lokasi', value: project.location },
+  { label: 'Tahun', value: String(project.year) },
+  ...(project.clientName ? [{ label: 'Klien', value: project.clientName }] : []),
+];
+
+const labelStatus = {
+  PENDING: 'Menunggu persetujuan',
+  APPROVED: 'Disetujui',
+  REJECTED: 'Ditolak',
+} as const;
+---
+
+<MainLayout title={project.title} description={project.summary}>
+  <article class="section wrap">
+    {kembaliKe && (
+      <a href={kembaliKe} class="btn btn-sm btn-ghost kembali">← Kembali</a>
+    )}
+
+    {!project.isPublished && (
+      <div class="alert alert-info">
+        Proyek ini masih berstatus draf. Hanya administrator yang dapat melihatnya.
+      </div>
+    )}
+
+    <nav class="crumb annot annot-muted">
+      <a href="/portfolio">portfolio</a> <span>/</span> <span>{project.category.name}</span>
+    </nav>
+
+    <header class="proj-head">
+      <div>
+        <h1 class="proj-title">{project.title}</h1>
+      </div>
+
+      {avgRating !== null && (
+        <div class="rating-box">
+          <Stars rating={avgRating} showValue />
+          <p class="annot annot-muted">{disetujui.length} ulasan</p>
+        </div>
+      )}
+    </header>
+
+    <!-- Kop spesifikasi seperti lembar gambar kerja -->
+    <dl class="specs">
+      {specs.map((s) => (
+        <div class="spec">
+          <dt class="annot">{s.label}</dt>
+          <dd>{s.value}</dd>
+        </div>
+      ))}
+    </dl>
+
+    <!-- Deskripsi proyek -->
+    <section class="desc">
+      <p class="lede">{project.summary}</p>
+
+    </section>
+
+    <!-- Galeri -->
+    {project.images.length > 0 ? (
+      <section class="gallery">
+        <figure class="lead-shot">
+          <img src={project.images[0].url} alt={project.images[0].caption ?? project.title} id="leadImg" />
+          {project.images[0].caption && (
+            <figcaption class="annot annot-muted">{project.images[0].caption}</figcaption>
+          )}
+        </figure>
+
+        {project.images.length > 1 && (
+          <div class="thumbs">
+            {project.images.map((img, i) => (
+              <button
+                class:list={['thumb', { on: i === 0 }]}
+                data-url={img.url}
+                data-caption={img.caption ?? ''}
+                aria-label={`Lihat gambar ${i + 1}`}
+              >
+                <img src={img.url} alt="" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+    ) : (
+      <div class="empty"><p>Belum ada gambar untuk proyek ini.</p></div>
+    )}
+
+    <!-- Ulasan -->
+    <section class="reviews" id="ulasan">
+      <div class="section-head">
+        <p class="annot">Ulasan</p>
+        <h2>Kata mereka</h2>
+      </div>
+
+      <!-- Formulir ulasan: sengaja di atas daftar, supaya pengunjung tidak perlu
+           menggulir melewati semua ulasan orang lain lebih dulu. -->
+      <div class="review-form-wrap">
+        {isAdmin ? (
+          <div class="alert alert-info">
+            Administrator tidak memberi ulasan. Kelola ulasan di
+            <a href="/admin/ulasan" class="link-u"> halaman moderasi</a>.
+          </div>
+        ) : !userId ? (
+          <div class="alert alert-info">
+            <a href={`/masuk?next=/portfolio/${project.slug}`} class="link-u">Masuk</a> untuk
+            memberi penilaian dan ulasan pada proyek ini.
+          </div>
+        ) : myReview ? (
+          <div class="alert alert-ok">
+            Ulasan Anda sudah terkirim
+            {myReview.status === 'PENDING' && ' dan sedang menunggu persetujuan admin.'}
+            {myReview.status === 'APPROVED' && ' dan sudah tampil di daftar ulasan.'}
+            {myReview.status === 'REJECTED' && ', namun tidak disetujui admin.'}
+            {' '}
+            <a href="/aktivitas" class="link-u">Kelola ulasan saya</a>
+          </div>
+        ) : (
+          <form id="reviewForm" data-project={project.id}>
+            <p class="annot form-label">Tulis ulasan Anda</p>
+
+            <div class="field">
+              <label>Penilaian</label>
+              <div class="star-pick" id="starPick">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button type="button" class="star-btn" data-value={n} aria-label={`Beri ${n} bintang`}>★</button>
+                ))}
+              </div>
+              <input type="hidden" name="rating" id="rating" value="0" />
+            </div>
+
+            <div class="field">
+              <label for="comment">Ulasan</label>
+              <textarea
+                id="comment"
+                name="comment"
+                class="textarea"
+                placeholder="Bagaimana pendapat Anda tentang proyek ini?"
+                required
+                minlength="10"
+              ></textarea>
+              <p class="hint">Ulasan akan tampil setelah disetujui admin.</p>
+            </div>
+
+            <div id="reviewMsg"></div>
+            <button type="submit" class="btn">Kirim ulasan</button>
+          </form>
+        )}
+      </div>
+
+      {project.reviews.length > 0 ? (
+        <div class="review-block">
+          <!-- Alat urut/saring. Disembunyikan sampai JavaScript aktif (lihat skrip di bawah). -->
+          <div class="review-tools" id="reviewTools" hidden>
+            <div class="review-sort">
+              <label for="reviewSort" class="annot">Urutkan ulasan</label>
+              <select id="reviewSort" class="select">
+                <option value="terbaru" selected>Terbaru</option>
+                <option value="terlama">Terlama</option>
+                {jumlahPerBintang.map((b) => (
+                  <option value={String(b.n)}>Bintang {b.n} saja ({b.jumlah})</option>
+                ))}
+              </select>
+            </div>
+            <p class="annot annot-muted" id="reviewCount" aria-live="polite"></p>
+          </div>
+
+          <ul class="review-list" id="reviewList">
+            {project.reviews.map((r) => (
+              <li
+                class:list={[
+                  'review',
+                  { sorot: sorot === r.id, tersembunyi: r.status !== 'APPROVED' || r.author.isBanned },
+                ]}
+                id={`ulasan-${r.id}`}
+                data-rating={r.rating}
+                data-ts={r.createdAt.getTime()}
+              >
+                <div class="review-top">
+                  <Stars rating={r.rating} />
+                  <span class="annot annot-muted">{formatDate(r.createdAt)}</span>
+                </div>
+                <p class="review-text">{r.comment}</p>
+                <p class="annot review-author">— {r.author.fullName}</p>
+
+                {isAdmin && (r.status !== 'APPROVED' || r.author.isBanned) && (
+                  <p class="review-flag annot">
+                    {r.author.isBanned
+                      ? 'Penulis dibekukan — ulasan tersembunyi dari pengunjung'
+                      : `${labelStatus[r.status]} — hanya terlihat oleh administrator`}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          <p class="muted review-empty" id="reviewEmpty" hidden></p>
+
+          <div class="review-more" id="reviewMore" hidden>
+            <button type="button" class="btn btn-sm btn-ghost" id="reviewToggle" aria-expanded="false"></button>
+          </div>
+        </div>
+      ) : (
+        <p class="muted no-review">Belum ada ulasan untuk proyek ini.</p>
+      )}
+    </section>
+
+    <!-- Proyek terkait -->
+    {related.length > 0 && (
+      <section class="related">
+        <div class="section-head">
+          <p class="annot">Terkait</p>
+          <h2>Proyek serupa</h2>
+        </div>
+        <div class="rel-grid">
+          {related.map((r) => (
+            <a href={`/portfolio/${r.slug}`} class="rel-card">
+              {(r.coverUrl ?? r.images[0]?.url) && (
+                <img src={r.coverUrl ?? r.images[0].url} alt={r.title} loading="lazy" />
+              )}
+              <p class="annot rel-meta">{r.location} · {r.year}</p>
+              <h3 class="rel-title">{r.title}</h3>
+            </a>
+          ))}
+        </div>
+      </section>
+    )}
+  </article>
+
+  <script>
+    // Galeri: ganti gambar utama
+    const lead = document.getElementById('leadImg') as HTMLImageElement | null;
+    document.querySelectorAll<HTMLButtonElement>('.thumb').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!lead) return;
+        lead.src = btn.dataset.url!;
+        document.querySelectorAll('.thumb').forEach((t) => t.classList.remove('on'));
+        btn.classList.add('on');
+        const cap = document.querySelector('.lead-shot figcaption');
+        if (cap) cap.textContent = btn.dataset.caption ?? '';
+      });
+    });
+
+    // Pilih bintang
+    const ratingInput = document.getElementById('rating') as HTMLInputElement | null;
+    document.querySelectorAll<HTMLButtonElement>('.star-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const value = Number(btn.dataset.value);
+        if (ratingInput) ratingInput.value = String(value);
+        document.querySelectorAll<HTMLButtonElement>('.star-btn').forEach((b) => {
+          b.classList.toggle('on', Number(b.dataset.value) <= value);
+        });
+      });
+    });
+
+    // Kirim ulasan
+    const form = document.getElementById('reviewForm') as HTMLFormElement | null;
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('reviewMsg')!;
+      const rating = Number((document.getElementById('rating') as HTMLInputElement).value);
+      const comment = (document.getElementById('comment') as HTMLTextAreaElement).value;
+
+      if (!rating) {
+        msg.innerHTML = '<div class="alert alert-error">Pilih jumlah bintang terlebih dahulu.</div>';
+        return;
+      }
+      if (comment.trim().length < 10) {
+        msg.innerHTML = '<div class="alert alert-error">Ulasan minimal 10 karakter.</div>';
+        return;
+      }
+
+      const btn = form.querySelector('button[type=submit]') as HTMLButtonElement;
+      btn.disabled = true;
+      btn.textContent = 'Mengirim…';
+
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: form.dataset.project, rating, comment }),
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        form.innerHTML =
+          '<div class="alert alert-ok">Ulasan terkirim dan sedang menunggu persetujuan admin. ' +
+          'Statusnya bisa Anda pantau di <a href="/aktivitas" class="link-u">Aktivitas saya</a>.</div>';
+      } else {
+        msg.innerHTML = `<div class="alert alert-error">${data.error}</div>`;
+        btn.disabled = false;
+        btn.textContent = 'Kirim ulasan';
+      }
+    });
+
+    // ── Daftar ulasan: urutkan / saring bintang, dan ringkas seperti di Google Maps ──
+    const JUMLAH_AWAL = 3; // jumlah ulasan yang tampil saat daftar diringkas
+
+    // Ulasan yang dituju dari dashboard admin / halaman aktivitas (#ulasan-<id>)
+    const targetUlasan = location.hash.startsWith('#ulasan-')
+      ? document.getElementById(location.hash.slice(1))
+      : null;
+
+    const daftarUlasan = document.getElementById('reviewList');
+    const alatUlasan = document.getElementById('reviewTools');
+    const pilihUrut = document.getElementById('reviewSort') as HTMLSelectElement | null;
+    const infoUlasan = document.getElementById('reviewCount');
+    const kosongUlasan = document.getElementById('reviewEmpty');
+    const wadahToggle = document.getElementById('reviewMore');
+    const tombolToggle = document.getElementById('reviewToggle') as HTMLButtonElement | null;
+
+    if (daftarUlasan && alatUlasan && pilihUrut && infoUlasan && kosongUlasan && wadahToggle && tombolToggle) {
+      const semuaUlasan = Array.from(daftarUlasan.querySelectorAll<HTMLElement>('.review'));
+      let terbuka = false;
+
+      const render = () => {
+        const mode = pilihUrut.value;
+        const bintang = /^[1-5]$/.test(mode) ? Number(mode) : 0;
+
+        // "Terlama" mengurutkan dari yang paling lama; pilihan lain (termasuk
+        // penyaring bintang) selalu dari yang terbaru.
+        const hasil = semuaUlasan
+          .filter((el) => !bintang || Number(el.dataset.rating) === bintang)
+          .sort((a, b) =>
+            mode === 'terlama'
+              ? Number(a.dataset.ts) - Number(b.dataset.ts)
+              : Number(b.dataset.ts) - Number(a.dataset.ts),
+          );
+
+        const lolos = new Set(hasil);
+        const diringkas = !terbuka && hasil.length > JUMLAH_AWAL;
+        const tampil = new Set(diringkas ? hasil.slice(0, JUMLAH_AWAL) : hasil);
+
+        // Susun ulang elemen sesuai urutan; yang tidak lolos penyaring ditaruh di belakang.
+        hasil.forEach((el) => daftarUlasan.appendChild(el));
+        semuaUlasan.filter((el) => !lolos.has(el)).forEach((el) => daftarUlasan.appendChild(el));
+        semuaUlasan.forEach((el) => {
+          el.hidden = !tampil.has(el);
+        });
+
+        const label = bintang ? ` bintang ${bintang}` : '';
+        infoUlasan.textContent = diringkas
+          ? `Menampilkan ${tampil.size} dari ${hasil.length} ulasan${label}`
+          : `${hasil.length} ulasan${label}`;
+
+        kosongUlasan.hidden = hasil.length > 0;
+        kosongUlasan.textContent = `Belum ada ulasan bintang ${bintang}.`;
+
+        wadahToggle.hidden = hasil.length <= JUMLAH_AWAL;
+        tombolToggle.textContent = terbuka
+          ? 'Sembunyikan ulasan lainnya'
+          : `Tampilkan semua ulasan (${hasil.length})`;
+        tombolToggle.setAttribute('aria-expanded', String(terbuka));
+      };
+
+      pilihUrut.addEventListener('change', render);
+
+      tombolToggle.addEventListener('click', () => {
+        terbuka = !terbuka;
+        render();
+        // Setelah diringkas kembali, bawa pengunjung ke awal daftar supaya tidak tersesat.
+        if (!terbuka) alatUlasan.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+
+      // Dengan satu ulasan saja, urut/saring tidak ada gunanya.
+      alatUlasan.hidden = semuaUlasan.length < 2;
+      render();
+
+      // Ulasan yang dituju bisa saja ada di bagian yang diringkas: buka dulu.
+      if (targetUlasan?.hidden) {
+        terbuka = true;
+        render();
+      }
+    }
+
+    targetUlasan?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  </script>
+
+  <style>
+    .kembali { margin-bottom: var(--sp-6); }
+
+    .crumb { display: block; margin-bottom: var(--sp-8); }
+    .crumb a { border-bottom: 1px solid transparent; }
+    .crumb a:hover { border-bottom-color: var(--brass); }
+    .crumb span { opacity: 0.5; margin-inline: 4px; }
+
+    .proj-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: var(--sp-8);
+      flex-wrap: wrap;
+      margin-bottom: var(--sp-12);
+    }
+
+    .proj-title { margin-bottom: var(--sp-4); }
+    .rating-box { text-align: right; }
+    .rating-box .annot { display: block; margin-top: var(--sp-2); }
+
+    /* Kop spesifikasi */
+    .specs {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      border: var(--hairline);
+      margin-bottom: var(--sp-12);
+    }
+
+    .spec { padding: var(--sp-4) var(--sp-6); border-right: var(--hairline); }
+    .spec:last-child { border-right: 0; }
+    .spec dt { margin-bottom: var(--sp-2); }
+    .spec dd { font-family: var(--font-display); font-size: 1.25rem; }
+
+    @media (max-width: 640px) {
+      .spec { border-right: 0; border-bottom: var(--hairline); }
+      .spec:last-child { border-bottom: 0; }
+    }
+
+    /* Deskripsi */
+    .desc { margin-bottom: var(--sp-12); }
+    .desc .lede { white-space: pre-wrap; }
+
+    /* Galeri */
+    .gallery { margin-bottom: var(--sp-16); }
+
+    .lead-shot { background: var(--paper-warm); border: var(--hairline); }
+    .lead-shot img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+    .lead-shot figcaption { padding: var(--sp-3) var(--sp-4); }
+
+    .thumbs {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+      gap: var(--sp-2);
+      margin-top: var(--sp-2);
+    }
+
+    .thumb {
+      padding: 0;
+      border: 1px solid transparent;
+      background: none;
+      cursor: pointer;
+      aspect-ratio: 1;
+      overflow: hidden;
+      opacity: 0.55;
+      transition: opacity 0.3s var(--ease), border-color 0.3s var(--ease);
+    }
+
+    .thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .thumb:hover, .thumb.on { opacity: 1; border-color: var(--brass); }
+
+    /* Ulasan */
+    .reviews { padding-top: var(--sp-8); border-top: var(--hairline); }
+
+    .review-block { margin-bottom: var(--sp-12); }
+
+    .review-tools {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: var(--sp-4);
+      flex-wrap: wrap;
+      margin-bottom: var(--sp-8);
+      scroll-margin-top: 6rem;
+    }
+
+    .review-tools[hidden] { display: none; }
+
+    .review-sort { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 14rem; }
+    .review-sort .select { padding-bottom: 0.35rem; font-size: 0.92rem; }
+
+    .review-list { list-style: none; display: grid; gap: var(--sp-8); }
+    .review[hidden] { display: none; }
+
+    .review-empty { margin-top: var(--sp-4); }
+    .review-empty[hidden] { display: none; }
+
+    .review-more { display: flex; justify-content: center; margin-top: var(--sp-8); }
+    .review-more[hidden] { display: none; }
+
+    .review {
+      padding-left: var(--sp-6);
+      border-left: 2px solid var(--brass);
+      scroll-margin-top: 6rem;
+    }
+
+    .review.tersembunyi { border-left-color: var(--stone); opacity: 0.75; }
+
+    .review.sorot {
+      background: rgba(156, 124, 63, 0.1);
+      border-left-color: var(--ink);
+      padding: var(--sp-4) var(--sp-6);
+    }
+
+    .review-top {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--sp-4);
+      flex-wrap: wrap;
+      margin-bottom: var(--sp-3);
+    }
+
+    .review-text { font-size: 1.02rem; line-height: 1.75; margin-bottom: var(--sp-3); }
+    .review-author { color: var(--ink); opacity: 0.55; }
+    .review-flag { color: var(--danger); margin-top: var(--sp-2); font-size: 0.62rem; }
+
+    .no-review { margin-bottom: var(--sp-12); }
+
+    .review-form-wrap { max-width: 40rem; padding-bottom: var(--sp-8); margin-bottom: var(--sp-8); border-bottom: var(--hairline); }
+    .form-label { display: block; margin-bottom: var(--sp-6); }
+    .link-u { border-bottom: 1px solid currentColor; }
+
+    .star-pick { display: flex; gap: var(--sp-1); }
+
+    .star-btn {
+      background: none;
+      border: 0;
+      font-size: 1.7rem;
+      line-height: 1;
+      color: rgba(22, 21, 15, 0.2);
+      cursor: pointer;
+      padding: 0 2px;
+      transition: color 0.2s var(--ease), transform 0.2s var(--ease);
+    }
+
+    .star-btn:hover { transform: scale(1.15); }
+    .star-btn.on { color: var(--brass); }
+
+    /* Terkait */
+    .related { margin-top: var(--sp-24); }
+
+    .rel-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: var(--sp-6);
+    }
+
+    .rel-card img {
+      width: 100%;
+      aspect-ratio: 3 / 2;
+      object-fit: cover;
+      margin-bottom: var(--sp-3);
+      border: var(--hairline);
+    }
+
+    .rel-meta { font-size: 0.62rem; margin-bottom: var(--sp-1); }
+    .rel-title { font-size: 1.25rem; transition: color 0.3s var(--ease); }
+    .rel-card:hover .rel-title { color: var(--brass); }
+  </style>
+</MainLayout>

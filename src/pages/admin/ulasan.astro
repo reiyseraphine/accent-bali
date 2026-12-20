@@ -1,0 +1,234 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import Stars from '../../components/Stars.astro';
+import { prisma } from '../../lib/prisma';
+import { formatDate } from '../../lib/utils';
+
+const params = Astro.url.searchParams;
+
+// Nilai dari alamat halaman divalidasi dulu; yang tidak dikenal kembali ke bawaan.
+const STATUS_SAH = ['PENDING', 'APPROVED', 'REJECTED', 'ALL'];
+const statusParam = params.get('status') ?? '';
+const status = STATUS_SAH.includes(statusParam) ? statusParam : 'PENDING';
+
+const proyekParam = params.get('proyek') ?? '';
+const proyekId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(proyekParam)
+  ? proyekParam
+  : '';
+
+// Satu pilihan urutan/saringan, sama seperti di halaman proyek pada website.
+const pilihanUrut = [
+  { key: 'terbaru', label: 'Terbaru' },
+  { key: 'terlama', label: 'Terlama' },
+  { key: 'b5', label: 'Bintang 5 saja' },
+  { key: 'b4', label: 'Bintang 4 saja' },
+  { key: 'b3', label: 'Bintang 3 saja' },
+  { key: 'b2', label: 'Bintang 2 saja' },
+  { key: 'b1', label: 'Bintang 1 saja' },
+];
+const urutParam = params.get('urut') ?? '';
+const urut = pilihanUrut.some((u) => u.key === urutParam) ? urutParam : 'terbaru';
+const bintang = urut.startsWith('b') ? Number(urut.slice(1)) : 0;
+
+// Penyaring proyek + bintang juga dipakai untuk angka di tab status, supaya
+// angka pada tab selalu cocok dengan daftar yang akan tampil.
+const dasar: any = {};
+if (proyekId) dasar.projectId = proyekId;
+if (bintang) dasar.rating = bintang;
+
+const where: any = status === 'ALL' ? dasar : { ...dasar, status };
+// "Terlama" dari yang paling lama; pilihan lain (termasuk bintang) dari yang terbaru.
+const orderBy = { createdAt: urut === 'terlama' ? 'asc' : 'desc' } as const;
+
+const [reviews, counts, daftarProyek] = await Promise.all([
+  prisma.review.findMany({
+    where,
+    include: {
+      author: { select: { id: true, fullName: true, email: true } },
+      project: { select: { title: true, slug: true } },
+    },
+    orderBy,
+  }),
+  prisma.review.groupBy({ by: ['status'], where: dasar, _count: true }),
+  // Setiap proyek baru otomatis menambah satu pilihan di penyaring proyek.
+  prisma.project.findMany({ select: { id: true, title: true }, orderBy: { title: 'asc' } }),
+]);
+
+const countOf = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;
+
+const tabs = [
+  { key: 'PENDING', label: 'Menunggu', n: countOf('PENDING') },
+  { key: 'APPROVED', label: 'Disetujui', n: countOf('APPROVED') },
+  { key: 'REJECTED', label: 'Ditolak', n: countOf('REJECTED') },
+  { key: 'ALL', label: 'Semua', n: counts.reduce((s, c) => s + c._count, 0) },
+];
+
+// Menyusun ulang alamat halaman tanpa menghilangkan penyaring lain yang aktif.
+const buatUrl = (patch: Record<string, string>) => {
+  const sp = new URLSearchParams(params);
+  Object.entries(patch).forEach(([k, v]) => (v ? sp.set(k, v) : sp.delete(k)));
+  const teks = sp.toString();
+  return teks ? `/admin/ulasan?${teks}` : '/admin/ulasan';
+};
+
+const adaPenyaring = !!(proyekId || urut !== 'terbaru');
+
+// Dipakai tombol "Lihat di website" agar tombol kembali membawa ke halaman ini
+// lengkap dengan penyaring yang sedang aktif.
+const asal = Astro.url.pathname + Astro.url.search;
+---
+
+<AdminLayout title="Ulasan">
+  <header class="page-top">
+    <p class="annot">Dashboard</p>
+    <h1 class="h-title">Moderasi ulasan</h1>
+    <p class="muted sub">Ulasan hanya tampil di website setelah Anda setujui.</p>
+  </header>
+
+  <!-- Penyaring: proyek dan urutan/bintang -->
+  <form method="GET" class="filter-bar" id="filterUlasan">
+    <input type="hidden" name="status" value={status} />
+
+    <div class="filter-item grow">
+      <label for="proyek">Proyek</label>
+      <select id="proyek" name="proyek" class="select">
+        <option value="">Semua proyek</option>
+        {daftarProyek.map((p) => (
+          <option value={p.id} selected={proyekId === p.id}>{p.title}</option>
+        ))}
+      </select>
+    </div>
+
+    <div class="filter-item">
+      <label for="urut">Urutkan</label>
+      <select id="urut" name="urut" class="select">
+        {pilihanUrut.map((u) => (
+          <option value={u.key} selected={urut === u.key}>{u.label}</option>
+        ))}
+      </select>
+    </div>
+
+    <noscript>
+      <div class="filter-item">
+        <button type="submit" class="btn btn-sm">Terapkan</button>
+      </div>
+    </noscript>
+
+    {adaPenyaring && (
+      <div class="filter-item">
+        <a href={buatUrl({ proyek: '', urut: '' })} class="btn btn-sm btn-ghost">Atur ulang</a>
+      </div>
+    )}
+  </form>
+
+  <nav class="tabs">
+    {tabs.map((t) => (
+      <a href={buatUrl({ status: t.key })} class:list={['tab', { on: status === t.key }]}>
+        {t.label} <span class="tab-n">{t.n}</span>
+      </a>
+    ))}
+  </nav>
+
+  {reviews.length > 0 ? (
+    <ul class="rev-list">
+      {reviews.map((r) => (
+        <li class="rev" data-row={r.id}>
+          <div class="rev-head">
+            <div>
+              <Stars rating={r.rating} />
+              <p class="rev-project">pada proyek <strong>{r.project.title}</strong></p>
+            </div>
+            <span class:list={['badge', `badge-${r.status.toLowerCase()}`]}>
+              {r.status === 'PENDING' ? 'Menunggu' : r.status === 'APPROVED' ? 'Disetujui' : 'Ditolak'}
+            </span>
+          </div>
+
+          <p class="rev-text">{r.comment}</p>
+
+          <div class="rev-foot">
+            <p class="annot annot-muted">
+              <a href={`/admin/pengguna/${r.author.id}?dari=${encodeURIComponent(asal)}`} class="link-u">
+                {r.author.fullName}
+              </a>
+              {' · '}{r.author.email} · {formatDate(r.createdAt)}
+            </p>
+            <div class="row" style="gap:.5rem">
+              <a
+                href={`/portfolio/${r.project.slug}?dari=${encodeURIComponent(asal)}&sorot=${r.id}#ulasan-${r.id}`}
+                class="btn btn-sm btn-ghost"
+              >
+                Lihat di website
+              </a>
+              {r.status !== 'APPROVED' && (
+                <button class="btn btn-sm btn-brass" data-act="APPROVED" data-id={r.id}>Setujui</button>
+              )}
+              {r.status !== 'REJECTED' && (
+                <button class="btn btn-sm btn-ghost" data-act="REJECTED" data-id={r.id}>Tolak</button>
+              )}
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <div class="empty">
+      <p>{adaPenyaring ? 'Tidak ada ulasan yang cocok dengan penyaring ini.' : 'Tidak ada ulasan pada kategori ini.'}</p>
+      {adaPenyaring && <a href={buatUrl({ proyek: '', urut: '' })} class="btn btn-sm btn-ghost">Atur ulang penyaring</a>}
+    </div>
+  )}
+
+  <script>
+    // Penyaring langsung diterapkan begitu pilihan diganti.
+    const formPenyaring = document.getElementById('filterUlasan') as HTMLFormElement | null;
+    formPenyaring?.addEventListener('change', () => formPenyaring.submit());
+
+    document.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        const res = await fetch(`/api/reviews/${btn.dataset.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: btn.dataset.act }),
+        });
+        if (res.ok) location.reload();
+        else {
+          alert('Gagal memperbarui status ulasan.');
+          btn.disabled = false;
+        }
+      });
+    });
+  </script>
+
+  <style>
+    .rev-list { list-style: none; display: grid; gap: var(--sp-4); }
+
+    .rev {
+      padding: var(--sp-6);
+      border: var(--hairline);
+      background: rgba(255, 255, 255, 0.45);
+    }
+
+    .rev-head {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--sp-4);
+      flex-wrap: wrap;
+      margin-bottom: var(--sp-4);
+    }
+
+    .rev-project { font-size: 0.85rem; opacity: 0.6; margin-top: var(--sp-1); }
+    .rev-text { line-height: 1.75; margin-bottom: var(--sp-6); max-width: 70ch; }
+
+    .rev-foot {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--sp-4);
+      flex-wrap: wrap;
+      align-items: center;
+      padding-top: var(--sp-4);
+      border-top: var(--hairline);
+    }
+
+    .link-u { border-bottom: 1px solid currentColor; }
+  </style>
+</AdminLayout>

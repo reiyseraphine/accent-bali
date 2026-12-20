@@ -1,0 +1,137 @@
+---
+/**
+ * Pemeriksa formulir sisi browser.
+ *
+ * Tombol kirim TIDAK pernah dimatikan. Saat ditekan dengan data yang belum
+ * lengkap, formulir tidak diteruskan ke server; sebagai gantinya muncul
+ * keterangan tepat di bawah isian yang bermasalah — persis seperti perilaku
+ * halaman masuk/daftar pada aplikasi yang banyak dipakai sekarang.
+ *
+ * Cara pakai: beri atribut `data-validate` pada <form>, lalu `data-check`
+ * pada tiap isian, mis. data-check="required email".
+ */
+---
+
+<script>
+  type Aturan = (nilai: string, input: HTMLInputElement, label: string) => string | null;
+
+  const aturan: Record<string, Aturan> = {
+    required: (v, _i, label) => (v.trim() ? null : `${label} wajib diisi.`),
+    email: (v, _i, label) =>
+      !v.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim())
+        ? null
+        : `${label} belum berupa alamat email yang benar.`,
+    password: (v) => {
+      if (!v) return null;
+      const kurang: string[] = [];
+      if (v.length < 8) kurang.push('minimal 8 karakter');
+      if (!/[a-z]/.test(v) || !/[A-Z]/.test(v)) kurang.push('huruf besar dan kecil');
+      if (!/[0-9]/.test(v)) kurang.push('angka');
+      return kurang.length ? `Kata sandi kurang: ${kurang.join(', ')}.` : null;
+    },
+    otp: (v) => {
+      if (!v) return 'Kode verifikasi belum diisi.';
+      return /^[0-9]{6}$/.test(v) ? null : 'Kode verifikasi harus 6 digit angka.';
+    },
+  };
+
+  function periksa(input: HTMLInputElement): string | null {
+    const daftar = (input.dataset.check ?? '').split(/\s+/).filter(Boolean);
+    const label = input.dataset.label ?? 'Isian ini';
+    const nilai = input.value;
+
+    for (const nama of daftar) {
+      if (nama.startsWith('match:')) {
+        const asal = document.getElementById(nama.slice(6)) as HTMLInputElement | null;
+        if (asal && nilai && nilai !== asal.value) return 'Konfirmasi kata sandi belum cocok.';
+        continue;
+      }
+      if (nama.startsWith('minlen:')) {
+        const n = Number(nama.slice(7));
+        if (nilai.trim() && nilai.trim().length < n) return `${label} minimal ${n} karakter.`;
+        continue;
+      }
+      const cek = aturan[nama];
+      const pesan = cek?.(nilai, input, label);
+      if (pesan) return pesan;
+    }
+    return null;
+  }
+
+  function tulisPesan(input: HTMLInputElement, pesan: string | null) {
+    const wadah = document.querySelector<HTMLElement>(`[data-error-for="${input.name}"]`);
+    if (wadah) wadah.textContent = pesan ?? '';
+    if (input.type !== 'hidden') input.classList.toggle('invalid', !!pesan);
+  }
+
+  document.querySelectorAll<HTMLFormElement>('form[data-validate]').forEach((form) => {
+    // Pemeriksaan bawaan browser dimatikan agar pesannya konsisten dan berbahasa Indonesia.
+    form.setAttribute('novalidate', '');
+
+    const isian = Array.from(form.querySelectorAll<HTMLInputElement>('[data-check]'));
+
+    isian.forEach((input) => {
+      const bersihkan = () => tulisPesan(input, null);
+      input.addEventListener('input', bersihkan);
+      input.addEventListener('change', bersihkan);
+    });
+
+    // Kotak OTP menulis ke isian tersembunyi, jadi pesannya dibersihkan dari sana.
+    form.querySelectorAll<HTMLInputElement>('.otp-box').forEach((kotak) => {
+      kotak.addEventListener('input', () => {
+        isian.filter((i) => i.type === 'hidden').forEach((i) => tulisPesan(i, null));
+      });
+    });
+
+    form.addEventListener('submit', (e) => {
+      let pertama: HTMLInputElement | null = null;
+
+      isian.forEach((input) => {
+        const pesan = periksa(input);
+        tulisPesan(input, pesan);
+        if (pesan && !pertama) pertama = input;
+      });
+
+      if (!pertama) return;
+
+      // Data belum lengkap atau belum benar: tetap di halaman, tidak ada isian
+      // yang dikosongkan, hanya keterangan yang muncul di bawah isian.
+      e.preventDefault();
+
+      const fokus = pertama as HTMLInputElement;
+      const sasaran =
+        fokus.type === 'hidden'
+          ? form.querySelector<HTMLElement>('.otp-box')
+          : fokus;
+      sasaran?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      sasaran?.focus({ preventScroll: true });
+    });
+  });
+
+  /*
+     Cegah kiriman ganda. Tanpa ini, menekan tombol berkali-kali saat halaman
+     masih memuat membuat kode OTP terkirim sebanyak jumlah klik.
+     Berlaku untuk semua formulir, termasuk tombol "Kirim ulang kode".
+  */
+  document.querySelectorAll<HTMLFormElement>('form').forEach((form) => {
+    let terkirim = false;
+
+    form.addEventListener('submit', (e) => {
+      // Dibatalkan pemeriksaan di atas — bukan pengiriman sungguhan.
+      if (e.defaultPrevented) return;
+
+      if (terkirim) {
+        e.preventDefault();
+        return;
+      }
+      terkirim = true;
+
+      // Ditunda satu tick agar proses pengiriman tidak ikut terhenti.
+      setTimeout(() => {
+        form.querySelectorAll<HTMLButtonElement>('button[type=submit]').forEach((b) => {
+          b.disabled = true;
+        });
+      }, 0);
+    });
+  });
+</script>

@@ -1,0 +1,97 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+import { prisma } from '../lib/prisma';
+
+const projectCount = await prisma.project.count({ where: { isPublished: true } });
+
+const principles = [
+  { code: 'P—01', title: 'Detail lebih dulu', body: 'Kualitas sebuah bangunan terbaca dari sambungan, bayangan, dan perpindahan material. Di situlah kami mulai.' },
+  { code: 'P—02', title: 'Ruang untuk ditinggali', body: 'Rancangan yang baik bukan yang paling mencolok di foto, melainkan yang nyaman setelah bertahun-tahun ditempati.' },
+  { code: 'P—03', title: 'Sadar iklim tropis', body: 'Aliran udara, naungan, dan air hujan adalah bagian dari rancangan sejak awal, bukan tambalan di akhir.' },
+  { code: 'P—04', title: 'Material yang jujur', body: 'Batu paras, kayu, dan beton dibiarkan tampil apa adanya, dan dibiarkan menua dengan pantas.' },
+];
+
+const process = [
+  { n: '01', title: 'Konsultasi awal', body: 'Membicarakan kebutuhan ruang, lahan, anggaran, dan jadwal.' },
+  { n: '02', title: 'Studi tapak & konsep', body: 'Analisis lahan, orientasi matahari, dan penyusunan gagasan awal.' },
+  { n: '03', title: 'Pengembangan rancangan', body: 'Denah, tampak, potongan, dan pemilihan material bersama klien.' },
+  { n: '04', title: 'Gambar kerja', body: 'Dokumen teknis lengkap untuk pelaksanaan di lapangan.' },
+  { n: '05', title: 'Pendampingan pelaksanaan', body: 'Koordinasi berkala dengan pelaksana agar hasil sesuai rancangan.' },
+];
+---
+
+<MainLayout title="Tentang" description="Accent Bali Architecture — tim arsitektur dan desain interior di Denpasar dengan pengalaman lebih dari 20 tahun.">
+  <section class="section wrap">
+    <div class="intro">
+      <p class="annot">Tentang studio</p>
+      <h1 class="intro-title">Dua dekade merancang di Bali</h1>
+      <p class="lede">
+        Accent Bali adalah tim profesional di bidang jasa arsitektur dan desain interior yang
+        berbasis di Denpasar. Kami berfokus pada detail rancangan untuk menciptakan aksen
+        istimewa dalam ruang, dengan sentuhan nilai seni pada setiap aspek fungsionalnya.
+      </p>
+    </div>
+
+    <dl class="facts">
+      <div><dt class="annot">Berdiri</dt><dd>2004</dd></div>
+      <div><dt class="annot">Studio</dt><dd>Denpasar</dd></div>
+      <div><dt class="annot">Karya</dt><dd>{projectCount}+</dd></div>
+      <div><dt class="annot">Lingkup</dt><dd>Arsitektur & Interior</dd></div>
+    </dl>
+  </section>
+
+
+  <section class="cta">
+    <div class="wrap cta-inner">
+      <h2 class="cta-title">Mari bicarakan rencana Anda</h2>
+      <p class="cta-body">Konsultasi awal tidak dipungut biaya. Ceritakan lahan dan kebutuhan ruang Anda.</p>
+      <a href="/contact" class="btn btn-brass">Kontak Sekarang</a>
+    </div>
+  </section>
+</MainLayout>
+
+<style>
+  .intro { max-width: 46rem; }
+  .intro-title { margin: var(--sp-4) 0 var(--sp-6); }
+
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: var(--sp-8);
+    margin-top: var(--sp-16);
+    padding-top: var(--sp-8);
+    border-top: 2px solid var(--ink);
+  }
+
+  .facts dt { margin-bottom: var(--sp-2); }
+  .facts dd { font-family: var(--font-display); font-size: 1.9rem; font-weight: 300; }
+
+  .principles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: var(--sp-12) var(--sp-8);
+  }
+
+  .principle { padding-top: var(--sp-4); border-top: var(--hairline); }
+  .principle h3 { margin: var(--sp-3) 0 var(--sp-3); font-size: 1.4rem; }
+  .principle-body { font-size: 0.94rem; opacity: 0.7; line-height: 1.7; }
+
+  .process { list-style: none; max-width: 52rem; }
+
+  .step {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    gap: var(--sp-6);
+    padding-block: var(--sp-6);
+    border-bottom: var(--hairline);
+  }
+
+  .step-n { font-size: 0.9rem; padding-top: 4px; }
+  .step-title { font-size: 1.35rem; margin-bottom: var(--sp-2); }
+  .step-body { font-size: 0.94rem; opacity: 0.7; }
+
+  .cta { background: var(--moss); color: var(--paper); padding-block: clamp(4rem, 10vw, 7rem); }
+  .cta-inner { max-width: 44rem; }
+  .cta-title { margin-bottom: var(--sp-4); }
+  .cta-body { opacity: 0.8; margin-bottom: var(--sp-8); }
+</style>

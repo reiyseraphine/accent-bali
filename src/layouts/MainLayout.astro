@@ -1,0 +1,308 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = 'Accent Bali Architecture — jasa arsitektur dan desain interior di Denpasar, Bali. Lebih dari 20 tahun merancang aksen ruang.' } = Astro.props;
+const { userId, role, fullName } = Astro.locals;
+const path = Astro.url.pathname;
+
+// Diisi saat admin menekan "Lihat di website" dari dashboard, sehingga
+// tersedia tombol kembali ke halaman asalnya.
+const dariParam = Astro.url.searchParams.get('dari') ?? '';
+const kembaliKe = dariParam.startsWith('/') ? dariParam : '';
+
+const nav = [
+  { href: '/', label: 'Beranda' },
+  { href: '/portfolio', label: 'Proyek' },
+  { href: '/about', label: 'Tentang' },
+  { href: '/contact', label: 'Kontak' },
+];
+---
+
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} — Accent Bali Architecture</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a href="#main" class="sr-only">Lompat ke konten</a>
+
+    {role === 'ADMIN' && (
+      <div class="admin-bar" data-admin-bar data-dari={kembaliKe}>
+        <div class="wrap admin-bar-inner">
+          <span class="admin-bar-tag">Mode administrator — Anda sedang melihat sisi publik</span>
+          <div class="admin-bar-links">
+            <a href={kembaliKe || '/admin'} id="adminBack">← Kembali ke dashboard</a>
+            <form method="POST" action="/keluar" class="admin-bar-form">
+              <button type="submit">Keluar</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    )}
+
+    <header class="site-head">
+      <div class="wrap head-inner">
+        <a href="/" class="brand">
+        <img src="/logo.webp" alt="Accent Bali Architecture" class="brand-logo" />
+      </a>
+
+        <button class="nav-toggle" aria-label="Buka menu" aria-expanded="false" id="navToggle">
+          <span></span><span></span>
+        </button>
+
+        <nav class="site-nav" id="siteNav">
+          {nav.map((item) => (
+            <a href={item.href} class:list={['nav-link', { on: path === item.href || (item.href !== '/' && path.startsWith(item.href)) }]}>
+              {item.label}
+            </a>
+          ))}
+
+          {role !== 'ADMIN' && <span class="nav-sep"></span>}
+
+          {userId && role !== 'ADMIN' ? (
+            <>
+              <a href="/aktivitas" class:list={['nav-link', { on: path === '/aktivitas' }]}>Aktivitas</a>
+              <a href="/profil" class="nav-link">Profil</a>
+              <span class="nav-user annot-muted annot">{fullName?.split(' ')[0]}</span>
+              <form method="POST" action="/keluar" class="nav-form">
+                <button type="submit" class="nav-link nav-btn">Keluar</button>
+              </form>
+            </>
+          ) : userId ? null : (
+            <>
+              <a href="/masuk" class="nav-link">Masuk</a>
+              <a href="/daftar" class="nav-link nav-accent">Daftar</a>
+            </>
+          )}
+        </nav>
+      </div>
+    </header>
+
+    <script>
+      // Tombol "Kembali" pada batang admin selalu mengarah ke halaman dashboard
+      // terakhir yang dibuka, meski sempat berpindah-pindah di sisi publik.
+      const bar = document.querySelector<HTMLElement>('[data-admin-bar]');
+      if (bar) {
+        const tombol = document.getElementById('adminBack') as HTMLAnchorElement | null;
+        const dari = bar.dataset.dari;
+
+        if (dari) sessionStorage.setItem('admin:terakhir', dari);
+
+        const terakhir = sessionStorage.getItem('admin:terakhir');
+        if (tombol && !dari && terakhir) tombol.href = terakhir;
+      }
+    </script>
+
+    <main id="main">
+      <slot />
+    </main>
+
+    <footer class="site-foot">
+      <div class="wrap">
+        <div class="foot-grid">
+          <div>
+            <p class="brand-mark foot-brand">Accent</p>
+            <p class="annot">Bali · Architecture</p>
+            <p class="foot-note">Lebih dari 20 tahun merancang aksen ruang di Bali.</p>
+          </div>
+
+          <div>
+            <p class="annot foot-label">Studio</p>
+            <address class="foot-addr">
+              Jl. Fujiyama III No.36<br />Denpasar, Bali, Indonesia
+            </address>
+          </div>
+
+          <div>
+            <p class="annot foot-label">Hubungi</p>
+            <ul class="foot-list">
+              <li><a href="tel:+62816576303">(+62) 816 576303</a></li>
+              <li><a href="mailto:info@accentbali.com">info@accentbali.com</a></li>
+              <li><a href="https://instagram.com/accentbali" target="_blank" rel="noopener">@accentbali</a></li>
+            </ul>
+          </div>
+
+          <div>
+            <p class="annot foot-label">Jelajahi</p>
+            <ul class="foot-list">
+              {nav.map((item) => <li><a href={item.href}>{item.label}</a></li>)}
+            </ul>
+          </div>
+        </div>
+
+        <div class="foot-base">
+          <p class="annot annot-muted">© {new Date().getFullYear()} Accent Bali Architecture</p>
+          <p class="annot annot-muted">Denpasar · Bali</p>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      const toggle = document.getElementById('navToggle');
+      const nav = document.getElementById('siteNav');
+      toggle?.addEventListener('click', () => {
+        const open = nav?.classList.toggle('open');
+        toggle.setAttribute('aria-expanded', String(!!open));
+        toggle.setAttribute('aria-label', open ? 'Tutup menu' : 'Buka menu');
+      });
+    </script>
+
+    <style>
+      .site-head {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        background: rgba(240, 237, 228, 0.92);
+        backdrop-filter: blur(10px);
+        border-bottom: var(--hairline);
+      }
+
+      .head-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--sp-6);
+        padding-block: var(--sp-4);
+      }
+
+      .brand { line-height: 1.1; }
+
+      .brand-logo {
+        height: 30px;
+       width: auto;
+      }
+
+      .brand-mark {
+        display: block;
+        font-family: var(--font-display);
+        font-size: 1.65rem;
+        font-weight: 400;
+        letter-spacing: 0.02em;
+      }
+
+      .brand-sub { font-size: 0.6rem; }
+
+      .site-nav {
+        display: flex;
+        align-items: center;
+        gap: var(--sp-6);
+      }
+
+      .nav-link {
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        padding-bottom: 2px;
+        border-bottom: 1px solid transparent;
+        transition: border-color 0.3s var(--ease), color 0.3s var(--ease);
+      }
+
+      .nav-link:hover { border-bottom-color: var(--brass); }
+      .nav-link.on { border-bottom-color: var(--ink); }
+      .nav-accent { color: var(--brass); }
+
+      .nav-sep {
+        width: 1px;
+        height: 14px;
+        background: rgba(22, 21, 15, 0.2);
+      }
+
+      .nav-user { font-size: 0.66rem; }
+      .nav-form { display: inline; }
+
+      .nav-btn {
+        background: none;
+        border: 0;
+        border-bottom: 1px solid transparent;
+        cursor: pointer;
+        padding: 0 0 2px;
+      }
+
+      .nav-toggle {
+        display: none;
+        flex-direction: column;
+        gap: 5px;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        padding: var(--sp-2);
+      }
+
+      .nav-toggle span {
+        width: 22px;
+        height: 1px;
+        background: var(--ink);
+      }
+
+      @media (max-width: 860px) {
+        .nav-toggle { display: flex; }
+
+        .site-nav {
+          position: absolute;
+          top: 100%;
+          left: 0;
+          right: 0;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: var(--sp-4);
+          padding: var(--sp-6) clamp(1.25rem, 5vw, 3rem) var(--sp-8);
+          background: var(--paper);
+          border-bottom: var(--hairline);
+          display: none;
+        }
+
+        .site-nav.open { display: flex; }
+        .nav-sep { display: none; }
+      }
+
+      /* Footer */
+      .site-foot {
+        background: var(--ink);
+        color: var(--paper);
+        padding-block: var(--sp-16) var(--sp-8);
+        margin-top: var(--sp-24);
+      }
+
+      .foot-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: var(--sp-12);
+        padding-bottom: var(--sp-12);
+        border-bottom: 1px solid rgba(240, 237, 228, 0.16);
+      }
+
+      .foot-brand { font-size: 2rem; margin-bottom: 2px; }
+      .foot-note { margin-top: var(--sp-4); font-size: 0.88rem; opacity: 0.6; max-width: 22ch; }
+      .foot-label { color: var(--brass-light); margin-bottom: var(--sp-4); }
+      .foot-addr { font-style: normal; font-size: 0.9rem; opacity: 0.75; line-height: 1.8; }
+
+      .foot-list { list-style: none; font-size: 0.9rem; opacity: 0.75; }
+      .foot-list li { margin-bottom: var(--sp-2); }
+      .foot-list a { border-bottom: 1px solid transparent; transition: border-color 0.3s var(--ease); }
+      .foot-list a:hover { border-bottom-color: var(--brass-light); }
+
+      .foot-base {
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: var(--sp-4);
+        padding-top: var(--sp-6);
+      }
+
+      .site-foot .annot-muted { color: var(--paper); opacity: 0.45; }
+    </style>
+  </body>
+</html>

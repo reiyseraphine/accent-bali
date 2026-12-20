@@ -1,0 +1,109 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+import OtpBoxes from '../components/OtpBoxes.astro';
+import ResendOtp from '../components/ResendOtp.astro';
+import Popup from '../components/Popup.astro';
+import FormGuard from '../components/FormGuard.astro';
+import { supabaseServer } from '../lib/supabase';
+import { ensureProfile } from '../lib/auth';
+
+const params = Astro.url.searchParams;
+const email = params.get('email') ?? '';
+const nama = params.get('nama') ?? '';
+
+if (!email) return Astro.redirect('/daftar');
+
+// Kode sudah dikirim saat pendaftaran; hitung mundur langsung berjalan.
+let baruDikirim = params.get('baru') === '1';
+// Dialihkan dari halaman masuk karena emailnya belum pernah diverifikasi.
+const belumVerifikasi = params.get('belum') === '1';
+let error: string | null = null;
+let info: string | null = null;
+let kodeSalah = false;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const aksi = String(form.get('action') ?? 'verifikasi');
+  const supabase = supabaseServer(Astro.cookies);
+
+  if (aksi === 'kirim_ulang') {
+    const { error: kirimError } = await supabase.auth.resend({ type: 'signup', email });
+    if (kirimError) {
+      error = 'Gagal mengirim ulang kode. Tunggu sebentar lalu coba lagi.';
+    } else {
+      info = `Kode baru sudah dikirim ke ${email}.`;
+      baruDikirim = true;
+    }
+  }
+
+  if (aksi === 'verifikasi') {
+    const token = String(form.get('token') ?? '').trim();
+
+    if (!/^[0-9]{6}$/.test(token)) {
+      kodeSalah = true;
+    } else {
+      const { data, error: verifyError } = await supabase.auth.verifyOtp({
+        email,
+        token,
+        type: 'signup',
+      });
+
+      if (verifyError) {
+        kodeSalah = true;
+      } else if (data.user) {
+        await ensureProfile(data.user);
+        return Astro.redirect('/');
+      }
+    }
+  }
+}
+---
+
+<MainLayout title="Verifikasi Email">
+  <section class="auth wrap">
+    <div class="auth-card">
+      <p class="annot">Verifikasi</p>
+      <h1 class="auth-title">Cek email Anda</h1>
+      <p class="auth-sub muted">
+        {nama && <>Halo {nama}. </>}Kami mengirim 6 digit kode verifikasi ke
+        <strong> {email}</strong>. Masukkan kodenya di bawah ini.
+      </p>
+
+      {belumVerifikasi && (
+        <div class="alert alert-info">
+          Email ini belum diverifikasi, jadi belum bisa dipakai untuk masuk. Tekan
+          <strong> Kirim ulang kode</strong> di bawah untuk menerima kode baru.
+        </div>
+      )}
+
+      {error && <div class="alert alert-error">{error}</div>}
+      {info && <div class="alert alert-ok">{info}</div>}
+
+      <form method="POST" data-validate>
+        <input type="hidden" name="action" value="verifikasi" />
+        <OtpBoxes />
+        <button type="submit" class="btn auth-btn">Verifikasi</button>
+      </form>
+
+      <ResendOtp
+        fields={{ action: 'kirim_ulang' }}
+        cooldownKey="verifikasi"
+        justSent={baruDikirim}
+      />
+
+      <p class="auth-alt">
+        Salah alamat email? <a href="/daftar" class="link-u">Daftar ulang</a>
+      </p>
+    </div>
+  </section>
+
+  <Popup
+    title="Kode verifikasi salah"
+    message="Kode yang Anda masukkan tidak cocok atau sudah kedaluwarsa. Silakan periksa email Anda dan masukkan kembali kodenya."
+    open={kodeSalah}
+    clearOtp="token"
+    buttonLabel="Coba lagi"
+  />
+
+  <FormGuard />
+</MainLayout>

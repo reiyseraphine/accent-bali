@@ -1,0 +1,289 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import ProjectForm from '../../../components/ProjectForm.astro';
+import { prisma } from '../../../lib/prisma';
+
+const { id } = Astro.params;
+
+// Halaman asal, supaya tombol kembali membawa ke penyaring yang sedang dipakai.
+const dariParam = Astro.url.searchParams.get('dari') ?? '';
+const kembaliKe = dariParam.startsWith('/') ? dariParam : '/admin/proyek';
+
+const [project, categories] = await Promise.all([
+  prisma.project.findUnique({
+    where: { id: id! },
+    include: { images: { orderBy: { sortOrder: 'asc' } } },
+  }),
+  prisma.category.findMany({ orderBy: { name: 'asc' } }),
+]);
+
+if (!project) return Astro.redirect('/admin/proyek');
+---
+
+<AdminLayout title={`Ubah — ${project.title}`}>
+  <a href={kembaliKe} class="btn btn-sm btn-ghost back-link">← Kembali</a>
+
+  <header class="spread page-top">
+    <div>
+      <p class="annot">Proyek / Ubah</p>
+      <h1 class="h-title">{project.title}</h1>
+    </div>
+    <a
+      href={`/portfolio/${project.slug}?dari=${encodeURIComponent(`/admin/proyek/${project.id}`)}`}
+      class="btn btn-sm btn-ghost"
+    >
+      Lihat di website
+    </a>
+  </header>
+
+  <!-- Galeri gambar -->
+  <section class="gallery-panel">
+    <div class="spread panel-head">
+      <h2 class="panel-title">Galeri gambar</h2>
+      <span class="annot annot-muted">{project.images.length} gambar</span>
+    </div>
+
+    <div class="panel-body">
+      <div class="upload-zone" id="dropZone">
+        <input type="file" id="fileInput" accept="image/*" multiple hidden />
+        <p class="upload-text">Seret gambar ke sini, atau</p>
+        <button type="button" class="btn btn-sm" id="pickBtn">Pilih berkas</button>
+        <p class="hint">JPG, PNG, atau WebP. Gambar otomatis dioptimasi ke WebP.</p>
+      </div>
+
+      <div id="uploadMsg"></div>
+
+      {project.images.length > 0 && (
+        <>
+          <div class="gallery-tools">
+            <p class="hint">
+              Pakai panah untuk mengubah urutan, dan bintang untuk menetapkan sampul.
+              Urutan ini juga dipakai pada pergantian gambar di kartu portofolio.
+            </p>
+            <button type="button" class="btn btn-sm" id="simpanUrutan" hidden>Simpan urutan</button>
+          </div>
+
+          <div class="img-grid" id="imgGrid">
+            {project.images.map((img) => (
+              <figure class="img-item" data-id={img.id} data-url={img.url}>
+                <img src={img.url} alt={img.caption ?? ''} loading="lazy" />
+                <span class:list={['cover-tag annot', { hide: project.coverUrl !== img.url }]}>Sampul</span>
+                <div class="img-tools">
+                  <button type="button" data-geser="-1" title="Geser ke kiri">←</button>
+                  <button type="button" data-geser="1" title="Geser ke kanan">→</button>
+                  <button type="button" data-sampul title="Jadikan sampul">★</button>
+                  <button type="button" data-hapus title="Hapus gambar">×</button>
+                </div>
+              </figure>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  </section>
+
+  <!-- Data proyek -->
+  <section class="form-section">
+    <h2 class="panel-title section-title">Data proyek</h2>
+    <ProjectForm categories={categories} project={project} />
+  </section>
+
+  <script>
+    const projectId = location.pathname.split('/').pop()!.split('?')[0];
+
+    /* ── Unggah gambar ── */
+    const input = document.getElementById('fileInput') as HTMLInputElement;
+    const zone = document.getElementById('dropZone')!;
+    const msg = document.getElementById('uploadMsg')!;
+
+    document.getElementById('pickBtn')?.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => input.files && unggah(input.files));
+
+    ['dragover', 'dragenter'].forEach((ev) =>
+      zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('over'); }),
+    );
+    ['dragleave', 'drop'].forEach((ev) =>
+      zone.addEventListener(ev, () => zone.classList.remove('over')),
+    );
+    zone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const files = (e as DragEvent).dataTransfer?.files;
+      if (files?.length) unggah(files);
+    });
+
+    async function unggah(files: FileList) {
+      const fd = new FormData();
+      Array.from(files).forEach((f) => fd.append('images', f));
+
+      msg.innerHTML = '<div class="alert alert-info">Mengunggah dan mengoptimasi gambar…</div>';
+
+      const res = await fetch(`/api/projects/${projectId}/images`, { method: 'POST', body: fd });
+      const data = await res.json();
+
+      if (res.ok) {
+        msg.innerHTML = '<div class="alert alert-ok">Gambar berhasil diunggah.</div>';
+        setTimeout(() => location.reload(), 700);
+      } else {
+        msg.innerHTML = `<div class="alert alert-error">${data.error}</div>`;
+      }
+    }
+
+    /* ── Urutan & sampul ── */
+    const grid = document.getElementById('imgGrid');
+    const tombolSimpan = document.getElementById('simpanUrutan') as HTMLButtonElement | null;
+
+    const daftar = () => Array.from(grid?.querySelectorAll<HTMLElement>('.img-item') ?? []);
+
+    function tandaiBerubah() {
+      tombolSimpan?.removeAttribute('hidden');
+    }
+
+    grid?.addEventListener('click', async (e) => {
+      const btn = (e.target as HTMLElement).closest('button');
+      if (!btn) return;
+
+      const item = btn.closest<HTMLElement>('.img-item')!;
+      const semua = daftar();
+      const i = semua.indexOf(item);
+
+      if (btn.hasAttribute('data-geser')) {
+        const arah = Number(btn.getAttribute('data-geser'));
+        const tetangga = semua[i + arah];
+        if (!tetangga) return;
+        if (arah === -1) grid.insertBefore(item, tetangga);
+        else grid.insertBefore(tetangga, item);
+        tandaiBerubah();
+        return;
+      }
+
+      if (btn.hasAttribute('data-sampul')) {
+        const res = await fetch(`/api/projects/${projectId}/cover`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageId: item.dataset.id }),
+        });
+
+        if (res.ok) {
+          daftar().forEach((el) => el.querySelector('.cover-tag')?.classList.add('hide'));
+          item.querySelector('.cover-tag')?.classList.remove('hide');
+          msg.innerHTML = '<div class="alert alert-ok">Sampul proyek diperbarui.</div>';
+        } else {
+          msg.innerHTML = '<div class="alert alert-error">Gagal mengubah sampul.</div>';
+        }
+        return;
+      }
+
+      if (btn.hasAttribute('data-hapus')) {
+        if (!confirm('Hapus gambar ini?')) return;
+        const res = await fetch(`/api/images/${item.dataset.id}`, { method: 'DELETE' });
+        if (res.ok) location.reload();
+        else alert('Gagal menghapus gambar.');
+      }
+    });
+
+    tombolSimpan?.addEventListener('click', async () => {
+      tombolSimpan.disabled = true;
+      tombolSimpan.textContent = 'Menyimpan…';
+
+      const ids = daftar().map((el) => el.dataset.id);
+      const res = await fetch(`/api/projects/${projectId}/images/order`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+
+      if (res.ok) {
+        msg.innerHTML = '<div class="alert alert-ok">Urutan gambar tersimpan.</div>';
+        tombolSimpan.setAttribute('hidden', '');
+      } else {
+        msg.innerHTML = '<div class="alert alert-error">Gagal menyimpan urutan gambar.</div>';
+      }
+
+      tombolSimpan.disabled = false;
+      tombolSimpan.textContent = 'Simpan urutan';
+    });
+  </script>
+
+  <style>
+    .page-top { margin-bottom: var(--sp-8); }
+    .h-title { font-size: 2.2rem; margin-top: var(--sp-2); }
+
+    .gallery-panel { border: var(--hairline); background: rgba(255, 255, 255, 0.45); margin-bottom: var(--sp-12); }
+    .panel-body { padding: var(--sp-6); }
+
+    .upload-zone {
+      padding: var(--sp-12) var(--sp-6);
+      text-align: center;
+      border: 1px dashed rgba(22, 21, 15, 0.25);
+      transition: border-color 0.3s var(--ease), background 0.3s var(--ease);
+    }
+
+    .upload-zone.over { border-color: var(--brass); background: rgba(156, 124, 63, 0.06); }
+    .upload-text { margin-bottom: var(--sp-4); opacity: 0.6; }
+    .upload-zone .hint { margin-top: var(--sp-4); }
+
+    .gallery-tools {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--sp-4);
+      flex-wrap: wrap;
+      margin-top: var(--sp-6);
+    }
+
+    .gallery-tools .hint { margin: 0; max-width: 46ch; }
+
+    .img-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: var(--sp-3);
+      margin-top: var(--sp-4);
+    }
+
+    .img-item { position: relative; aspect-ratio: 4 / 3; border: var(--hairline); overflow: hidden; }
+    .img-item img { width: 100%; height: 100%; object-fit: cover; }
+
+    .cover-tag {
+      position: absolute;
+      bottom: var(--sp-2);
+      left: var(--sp-2);
+      background: var(--ink);
+      color: var(--paper);
+      padding: 2px 7px;
+      font-size: 0.58rem;
+    }
+
+    .cover-tag.hide { display: none; }
+
+    .img-tools {
+      position: absolute;
+      top: 0;
+      right: 0;
+      display: flex;
+      gap: 1px;
+      opacity: 0;
+      transition: opacity 0.25s var(--ease);
+    }
+
+    .img-item:hover .img-tools,
+    .img-item:focus-within .img-tools { opacity: 1; }
+
+    .img-tools button {
+      width: 26px;
+      height: 26px;
+      background: rgba(22, 21, 15, 0.85);
+      color: var(--paper);
+      border: 0;
+      cursor: pointer;
+      font-size: 0.85rem;
+      line-height: 1;
+      transition: background 0.25s var(--ease);
+    }
+
+    .img-tools button:hover { background: var(--brass); }
+    .img-tools button[data-hapus]:hover { background: var(--danger); }
+
+    .form-section { padding-top: var(--sp-8); border-top: 2px solid var(--ink); }
+    .section-title { margin-bottom: var(--sp-8); }
+  </style>
+</AdminLayout>

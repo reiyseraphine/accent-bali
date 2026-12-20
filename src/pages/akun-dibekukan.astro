@@ -1,0 +1,91 @@
+---
+import '../styles/global.css';
+import { prisma } from '../lib/prisma';
+import { formatDate } from '../lib/utils';
+
+const { userId, isBanned, fullName } = Astro.locals;
+
+// Halaman ini hanya untuk akun yang benar-benar dibekukan.
+if (!userId) return Astro.redirect('/masuk');
+if (!isBanned) return Astro.redirect('/');
+
+const profile = await prisma.profile.findUnique({ where: { id: userId } });
+---
+
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Akun Dibekukan — Accent Bali Architecture</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main class="banned">
+      <div class="banned-card">
+        <p class="annot">Accent Bali Architecture</p>
+        <h1 class="banned-title">Akun Anda dibekukan</h1>
+        <p class="banned-text">
+          Halo {fullName ?? 'Pengguna'}, akun Anda dibekukan oleh administrator sehingga tidak
+          dapat lagi mengirim ulasan maupun pesan melalui website ini.
+          {profile?.bannedAt && <> Pembekuan dilakukan pada {formatDate(profile.bannedAt)}.</>}
+        </p>
+        <p class="banned-text">
+          Bila Anda merasa ini keliru, hubungi kami di
+          <a href="mailto:info@accentbali.com" class="link-u">info@accentbali.com</a> atau
+          <a href="tel:+62816576303" class="link-u">(+62) 816 576303</a>.
+        </p>
+        <form method="POST" action="/keluar">
+          <button type="submit" class="btn">Keluar dari akun</button>
+        </form>
+      </div>
+    </main>
+
+    <div class="modal" role="alertdialog" aria-modal="true" id="popupBanned">
+      <div class="modal-box">
+        <h2 class="modal-title">Akun dibekukan</h2>
+        <p class="modal-text">
+          Akun ini sudah dibekukan (banned) oleh administrator Accent Bali Architecture.
+        </p>
+        <button type="button" class="btn btn-sm" id="tutupPopup">Mengerti</button>
+      </div>
+    </div>
+
+    <script>
+      const popup = document.getElementById('popupBanned');
+      document.getElementById('tutupPopup')?.addEventListener('click', () => {
+        popup?.setAttribute('hidden', '');
+      });
+    </script>
+
+    <style>
+      .banned {
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        padding: var(--sp-8);
+      }
+
+      .banned-card {
+        width: min(32rem, 100%);
+        padding: var(--sp-12);
+        border: var(--hairline);
+        border-top: 3px solid var(--danger);
+        background: rgba(255, 255, 255, 0.5);
+      }
+
+      .banned-title {
+        font-size: clamp(2rem, 5vw, 2.8rem);
+        margin: var(--sp-3) 0 var(--sp-6);
+      }
+
+      .banned-text {
+        line-height: 1.8;
+        opacity: 0.8;
+        margin-bottom: var(--sp-4);
+      }
+
+      .banned-card form { margin-top: var(--sp-8); }
+    </style>
+  </body>
+</html>

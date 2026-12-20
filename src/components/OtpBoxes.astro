@@ -1,0 +1,86 @@
+---
+interface Props {
+  /** Nama isian tersembunyi yang dikirim ke server. */
+  name?: string;
+  label?: string;
+  hint?: string;
+  error?: string | null;
+}
+
+const {
+  name = 'token',
+  label = 'Kode verifikasi',
+  hint = 'Masukkan 6 digit kode yang dikirim ke email Anda.',
+  error = null,
+} = Astro.props;
+---
+
+<div class="field">
+  <label>{label}</label>
+
+  <div class="otp-boxes" data-otp={name}>
+    {[0, 1, 2, 3, 4, 5].map((i) => (
+      <input
+        class="otp-box"
+        maxlength="1"
+        inputmode="numeric"
+        aria-label={`Digit ke-${i + 1}`}
+        autocomplete={i === 0 ? 'one-time-code' : 'off'}
+      />
+    ))}
+  </div>
+
+  <input type="hidden" name={name} data-otp-token={name} />
+  <p class="hint">{hint}</p>
+  <p class="field-error" data-error-for={name}>{error}</p>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-otp]').forEach((grup) => {
+    const nama = grup.dataset.otp!;
+    const kotak = Array.from(grup.querySelectorAll<HTMLInputElement>('.otp-box'));
+    const token = document.querySelector<HTMLInputElement>(`[data-otp-token="${nama}"]`);
+
+    const sinkron = () => {
+      if (token) token.value = kotak.map((k) => k.value).join('');
+      kotak.forEach((k) => k.classList.toggle('filled', !!k.value));
+    };
+
+    kotak.forEach((k, i) => {
+      k.addEventListener('input', () => {
+        k.value = k.value.replace(/[^0-9]/g, '').slice(0, 1);
+        if (k.value && i < kotak.length - 1) kotak[i + 1].focus();
+        sinkron();
+      });
+
+      k.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace' && !k.value && i > 0) {
+          kotak[i - 1].focus();
+          kotak[i - 1].value = '';
+          sinkron();
+          e.preventDefault();
+        }
+        if (e.key === 'ArrowLeft' && i > 0) kotak[i - 1].focus();
+        if (e.key === 'ArrowRight' && i < kotak.length - 1) kotak[i + 1].focus();
+      });
+
+      k.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const teks = (e.clipboardData?.getData('text') ?? '').replace(/[^0-9]/g, '');
+        kotak.forEach((b, idx) => (b.value = teks[idx] ?? ''));
+        sinkron();
+        kotak[Math.min(teks.length, kotak.length - 1)].focus();
+      });
+    });
+
+    // Dipakai oleh pop-up "kode salah" untuk mengosongkan kotak tanpa
+    // mengganggu isian lain (mis. kata sandi baru).
+    grup.addEventListener('otp:reset', () => {
+      kotak.forEach((k) => (k.value = ''));
+      sinkron();
+      kotak[0].focus();
+    });
+
+    sinkron();
+  });
+</script>

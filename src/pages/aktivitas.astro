@@ -1,0 +1,186 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+import Stars from '../components/Stars.astro';
+import { prisma } from '../lib/prisma';
+import { formatDate } from '../lib/utils';
+
+const { userId } = Astro.locals;
+if (!userId) return Astro.redirect('/masuk?next=/aktivitas');
+
+const tab = Astro.url.searchParams.get('tab') === 'pesan' ? 'pesan' : 'ulasan';
+
+const [reviews, messages] = await Promise.all([
+  prisma.review.findMany({
+    where: { authorId: userId },
+    include: { project: { select: { title: true, slug: true } } },
+    orderBy: { createdAt: 'desc' },
+  }),
+  prisma.contactMessage.findMany({
+    where: { authorId: userId },
+    orderBy: { createdAt: 'desc' },
+  }),
+]);
+
+const labelStatus = {
+  PENDING: 'Menunggu persetujuan',
+  APPROVED: 'Sudah tampil',
+  REJECTED: 'Tidak disetujui',
+} as const;
+
+const penjelasanStatus = {
+  PENDING: 'Ulasan Anda sedang diperiksa administrator dan belum tampil di halaman proyek.',
+  APPROVED: 'Ulasan Anda sudah disetujui dan tampil di halaman proyek.',
+  REJECTED: 'Ulasan Anda tidak disetujui administrator sehingga tidak tampil di website.',
+} as const;
+---
+
+<MainLayout title="Aktivitas Saya">
+  <section class="section wrap">
+    <header class="page-head">
+      <p class="annot">Akun</p>
+      <h1 class="h-title">Aktivitas saya</h1>
+      <p class="muted sub">
+        Semua ulasan dan pesan yang pernah Anda kirim, beserta statusnya.
+      </p>
+    </header>
+
+    <nav class="tabs">
+      <a href="/aktivitas" class:list={['tab', { on: tab === 'ulasan' }]}>
+        Ulasan saya <span class="tab-n">{reviews.length}</span>
+      </a>
+      <a href="/aktivitas?tab=pesan" class:list={['tab', { on: tab === 'pesan' }]}>
+        Pesan terkirim <span class="tab-n">{messages.length}</span>
+      </a>
+    </nav>
+
+    {tab === 'ulasan' ? (
+      reviews.length > 0 ? (
+        <ul class="item-list">
+          {reviews.map((r) => (
+            <li class="item" data-row={r.id}>
+              <div class="item-head">
+                <div>
+                  <Stars rating={r.rating} />
+                  <p class="item-where">
+                    Ulasan pada proyek <strong>{r.project.title}</strong>
+                  </p>
+                </div>
+                <span class:list={['badge', `badge-${r.status.toLowerCase()}`]}>
+                  {labelStatus[r.status]}
+                </span>
+              </div>
+
+              <p class="item-text">{r.comment}</p>
+              <p class="item-note">{penjelasanStatus[r.status]}</p>
+
+              <div class="item-foot">
+                <span class="annot annot-muted">Dikirim {formatDate(r.createdAt)}</span>
+                <div class="row" style="gap:.5rem">
+                  <a
+                    href={`/portfolio/${r.project.slug}?dari=${encodeURIComponent('/aktivitas')}#ulasan-${r.id}`}
+                    class="btn btn-sm btn-ghost"
+                  >
+                    Lihat di website
+                  </a>
+                  <button class="btn btn-sm btn-danger" data-hapus={r.id}>Hapus ulasan</button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div class="empty">
+          <p>Anda belum pernah mengirim ulasan.</p>
+          <a href="/portfolio" class="btn btn-sm">Lihat portofolio</a>
+        </div>
+      )
+    ) : messages.length > 0 ? (
+      <ul class="item-list">
+        {messages.map((m) => (
+          <li class="item">
+            <div class="item-head">
+              <div>
+                <h3 class="item-subject">{m.subject}</h3>
+                <p class="item-where">Dikirim ke studio melalui halaman kontak</p>
+              </div>
+              <span class:list={['badge', m.isRead ? 'badge-approved' : 'badge-pending']}>
+                {m.isRead ? 'Sudah dibaca' : 'Terkirim'}
+              </span>
+            </div>
+
+            <p class="item-text">{m.message}</p>
+            <p class="item-note">
+              Pesan yang sudah terkirim tidak dapat dihapus. Untuk menambahkan keterangan,
+              silakan kirim pesan baru.
+            </p>
+
+            <div class="item-foot">
+              <span class="annot annot-muted">Dikirim {formatDate(m.createdAt)}</span>
+              <span class="annot annot-muted">{m.email}{m.phone && ` · ${m.phone}`}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <div class="empty">
+        <p>Anda belum pernah mengirim pesan.</p>
+        <a href="/contact" class="btn btn-sm">Kirim pesan</a>
+      </div>
+    )}
+  </section>
+
+  <script>
+    document.querySelectorAll<HTMLButtonElement>('[data-hapus]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('Hapus ulasan ini? Anda bisa menulis ulasan baru setelahnya.')) return;
+
+        btn.disabled = true;
+        const res = await fetch(`/api/reviews/${btn.dataset.hapus}`, { method: 'DELETE' });
+
+        if (res.ok) {
+          document.querySelector(`[data-row="${btn.dataset.hapus}"]`)?.remove();
+        } else {
+          alert('Gagal menghapus ulasan. Coba lagi.');
+          btn.disabled = false;
+        }
+      });
+    });
+  </script>
+
+  <style>
+    .page-head { margin-bottom: var(--sp-8); }
+    .h-title { margin: var(--sp-3) 0 var(--sp-3); font-size: clamp(2.2rem, 5vw, 3rem); }
+
+    .item-list { list-style: none; display: grid; gap: var(--sp-4); }
+
+    .item {
+      padding: var(--sp-6);
+      border: var(--hairline);
+      background: rgba(255, 255, 255, 0.45);
+    }
+
+    .item-head {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--sp-4);
+      flex-wrap: wrap;
+      margin-bottom: var(--sp-4);
+    }
+
+    .item-subject { font-size: 1.3rem; }
+    .item-where { font-size: 0.85rem; opacity: 0.6; margin-top: var(--sp-1); }
+    .item-text { line-height: 1.75; max-width: 70ch; white-space: pre-wrap; }
+    .item-note { font-size: 0.84rem; opacity: 0.55; margin-top: var(--sp-3); }
+
+    .item-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--sp-4);
+      flex-wrap: wrap;
+      margin-top: var(--sp-6);
+      padding-top: var(--sp-4);
+      border-top: var(--hairline);
+    }
+  </style>
+</MainLayout>

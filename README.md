@@ -1,1 +1,137 @@
-# accent-bali
+# Sistem Informasi Manajemen Portofolio — Accent Bali Architecture
+
+Tugas Akhir S1 Sistem Informasi, ITB STIKOM Bali.
+Putu Merry Suryaputri (220030386).
+
+> **Baru pertama kali memasang?** Ikuti [SETUP.md](./SETUP.md) — panduan lengkap dari nol untuk MacBook Air M1.
+
+## Teknologi
+
+| Lapisan | Teknologi |
+|---|---|
+| Frontend | Astro 5 (server-first rendering) |
+| Backend API | Hono 4 |
+| ORM | Prisma 6 |
+| Database | PostgreSQL (Supabase) |
+| Autentikasi | Supabase Auth |
+| Penyimpanan berkas | Supabase Storage |
+| Optimasi gambar | Sharp (konversi ke WebP) |
+| Pengiriman email | Resend |
+| Validasi | Zod |
+
+## Struktur folder
+
+```
+accent-bali/
+├── prisma/
+│   └── schema.prisma        Struktur database — dasar ERD di laporan
+├── src/
+│   ├── api/index.ts         Seluruh endpoint REST API (Hono)
+│   ├── lib/
+│   │   ├── prisma.ts        Koneksi database
+│   │   ├── supabase.ts      Klien auth & storage
+│   │   ├── auth.ts          Syarat kata sandi + pembuatan profil otomatis
+│   │   ├── image.ts         Optimasi gambar dengan Sharp
+│   │   ├── email.ts         Notifikasi email via Resend
+│   │   └── utils.ts         Slug dan format tanggal
+│   ├── middleware.ts        Penjaga akses + data sesi + penanganan akun dibekukan
+│   ├── layouts/             MainLayout (publik), AdminLayout (dashboard)
+│   ├── components/
+│   │   ├── ProjectCard / ProjectForm / Stars
+│   │   ├── PasswordField    Isian kata sandi + 3 syarat langsung
+│   │   ├── OtpBoxes         Kotak kode 6 digit
+│   │   ├── ResendOtp        Kirim ulang kode dengan jeda 1 menit
+│   │   ├── Popup            Pemberitahuan pop-up (mis. kode salah)
+│   │   └── FormGuard        Pemeriksa formulir di sisi browser
+│   ├── styles/global.css    Design system
+│   └── pages/
+│       ├── index.astro          Beranda
+│       ├── portfolio/           Daftar & detail proyek
+│       ├── about.astro          Tentang
+│       ├── contact.astro        Kontak + FAQ
+│       ├── masuk / daftar / verifikasi / lupa-password / keluar
+│       ├── profil.astro         Data diri & ganti kata sandi
+│       ├── aktivitas.astro      Ulasan & pesan milik pengguna sendiri
+│       ├── akun-dibekukan.astro Pemberitahuan akun yang di-banned
+│       ├── api/[...path].ts     Penerus request ke Hono
+│       └── admin/               Dashboard administrator
+└── .env                     Konfigurasi rahasia (tidak masuk Git)
+```
+
+> Database sengaja tidak memiliki data bawaan. Seluruh kategori, proyek, dan akun
+> adalah data yang Anda masukkan sendiri lewat dashboard.
+
+## Peran pengguna
+
+| Peran | Hak akses |
+|---|---|
+| Guest | Melihat portofolio yang sudah dipublikasikan |
+| Registered User | + memberi penilaian & ulasan, mengirim pesan kontak, mengelola ulasan sendiri di `/aktivitas` |
+| Admin | + tambah/ubah proyek, moderasi ulasan, kelola kategori, pesan, serta membekukan (banned) pengguna |
+
+Proyek **tidak dapat dihapus**. Untuk menyembunyikannya dari pengunjung, ubah
+statusnya menjadi draf.
+
+## Daftar endpoint API
+
+Semua di bawah prefiks `/api`.
+
+### Kategori
+| Metode | Endpoint | Akses |
+|---|---|---|
+| GET | `/categories` | Publik |
+| POST | `/categories` | Admin |
+| DELETE | `/categories/:id` | Admin |
+
+### Proyek
+| Metode | Endpoint | Akses |
+|---|---|---|
+| GET | `/projects` | Publik — mendukung `?category=`, `?q=`, `?page=`, `?limit=` |
+| GET | `/projects/:slug` | Publik |
+| POST | `/projects` | Admin |
+| PUT | `/projects/:id` | Admin |
+
+### Gambar
+| Metode | Endpoint | Akses |
+|---|---|---|
+| POST | `/projects/:id/images` | Admin — multipart, field `images` |
+| DELETE | `/images/:id` | Admin |
+
+### Ulasan
+| Metode | Endpoint | Akses |
+|---|---|---|
+| POST | `/reviews` | Pengguna terdaftar |
+| GET | `/reviews` | Admin — `?status=PENDING\|APPROVED\|REJECTED` |
+| PATCH | `/reviews/:id` | Admin |
+| DELETE | `/reviews/:id` | Admin, atau pemilik ulasan itu sendiri |
+
+### Kontak
+| Metode | Endpoint | Akses |
+|---|---|---|
+| POST | `/contact` | Pengguna terdaftar |
+| PATCH | `/contact/:id` | Admin |
+
+### Pengguna
+| Metode | Endpoint | Akses |
+|---|---|---|
+| PATCH | `/users/:id` | Admin — ubah `role` dan/atau `isBanned` |
+
+## Perintah
+
+```bash
+npm run dev        # jalankan mode pengembangan (localhost:4321)
+npm run build      # build produksi
+npm run preview    # jalankan hasil build
+npm run db:push    # terapkan schema.prisma ke database
+npm run db:studio  # lihat & edit isi database di browser
+npm run db:generate # buat ulang Prisma Client setelah schema berubah
+```
+
+> Setelah mengubah `schema.prisma`, jalankan `npm run db:push` lalu
+> `npm run db:generate` sebelum `npm run dev`.
+
+## Catatan untuk penulisan laporan
+
+- **ERD** — turunkan dari `prisma/schema.prisma`. Enam entitas: Profile, Category, Project, ProjectImage, Review, ContactMessage.
+- **DFD** — alur data terlihat dari daftar endpoint di atas. Entitas eksternal: Guest, Registered User, Admin. Data store: enam tabel tersebut.
+- **Black box testing** — daftar endpoint di atas dapat langsung dipakai sebagai daftar test case (input, expected output, actual output, status).

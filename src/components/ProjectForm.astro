@@ -1,0 +1,453 @@
+---
+interface Props {
+  categories: { id: string; name: string }[];
+  project?: {
+    id: string;
+    title: string;
+    summary: string;
+    location: string;
+    year: number;
+    clientName: string | null;
+    categoryId: string;
+    isPublished: boolean;
+  } | null;
+}
+
+const { categories, project = null } = Astro.props;
+const isEdit = !!project;
+---
+
+<form id="projectForm" data-id={project?.id ?? ''} data-mode={isEdit ? 'edit' : 'create'}>
+  <div class="form-grid">
+    <div class="col-main">
+      <div class="field">
+        <label for="title">Judul proyek</label>
+        <input
+          id="title"
+          name="title"
+          class="input"
+          required
+          minlength="3"
+          value={project?.title ?? ''}
+          placeholder="Villa Ubud Ridge"
+        />
+      </div>
+
+      <div class="field">
+        <label for="summary">Deskripsi proyek</label>
+        <textarea
+          id="summary"
+          name="summary"
+          class="textarea"
+          required
+          minlength="10"
+          placeholder="Ceritakan proyek ini: lokasi, kebutuhan klien, dan pendekatan rancangannya."
+        >{project?.summary ?? ''}</textarea>
+        <p class="hint">
+          Teks ini tampil di kartu daftar proyek sekaligus di halaman detail proyek.
+        </p>
+      </div>
+
+      {!isEdit && (
+        <!-- Galeri langsung tersedia saat membuat proyek baru.
+             Gambar ditahan di browser dulu, lalu diunggah setelah proyek tersimpan. -->
+        <div class="field">
+          <label>Gambar proyek</label>
+
+          <div class="upload-zone" id="newDrop">
+            <input type="file" id="newFiles" accept="image/*" multiple hidden />
+            <p class="upload-text">Seret gambar ke sini, atau</p>
+            <button type="button" class="btn btn-sm" id="newPick">Pilih berkas</button>
+            <p class="hint">JPG, PNG, atau WebP. Gambar diunggah bersamaan saat proyek disimpan.</p>
+          </div>
+
+          <div class="stage-grid" id="stageGrid"></div>
+          <p class="hint" id="stageHint" hidden>
+            Gambar pertama menjadi sampul. Pakai panah untuk mengubah urutan.
+          </p>
+        </div>
+      )}
+    </div>
+
+    <aside class="col-side">
+      <div class="field">
+        <label for="categoryId">Kategori</label>
+        <select id="categoryId" name="categoryId" class="select" required>
+          <option value="">— Pilih kategori —</option>
+          {categories.map((c) => (
+            <option value={c.id} selected={project?.categoryId === c.id}>{c.name}</option>
+          ))}
+        </select>
+
+        <button type="button" class="tambah-kat" id="toggleKat">+ Tambah kategori baru</button>
+
+        <div class="kat-box" id="katBox" hidden>
+          <input id="katNama" class="input" placeholder="Nama kategori baru" />
+          <button type="button" class="btn btn-sm" id="katSimpan">Simpan kategori</button>
+          <p class="field-error" id="katMsg"></p>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="location">Lokasi</label>
+        <input
+          id="location"
+          name="location"
+          class="input"
+          required
+          value={project?.location ?? ''}
+          placeholder="Ubud, Gianyar"
+        />
+      </div>
+
+      <div class="field">
+        <label for="year">Tahun</label>
+        <input
+          id="year"
+          name="year"
+          type="number"
+          class="input"
+          required
+          min="1990"
+          max="2100"
+          value={project?.year ?? new Date().getFullYear()}
+        />
+      </div>
+
+      <div class="field">
+        <label for="clientName">Klien <span class="muted">(opsional)</span></label>
+        <input id="clientName" name="clientName" class="input" value={project?.clientName ?? ''} />
+      </div>
+
+      <label class="check">
+        <input type="checkbox" id="isPublished" name="isPublished" checked={project?.isPublished ?? false} />
+        <span>Publikasikan di website</span>
+      </label>
+      <p class="hint">
+        Proyek draf hanya terlihat oleh admin. Untuk menyembunyikan proyek dari pengunjung,
+        cukup hilangkan centang ini.
+      </p>
+    </aside>
+  </div>
+
+  <div id="formMsg"></div>
+
+  <div class="form-actions">
+    <button type="submit" class="btn">{isEdit ? 'Simpan perubahan' : 'Simpan proyek'}</button>
+    <a href="/admin/proyek" class="btn btn-ghost">Batal</a>
+  </div>
+</form>
+
+<script>
+  const form = document.getElementById('projectForm') as HTMLFormElement;
+  const isEdit = form?.dataset.mode === 'edit';
+
+  /* ── Tambah kategori tanpa berpindah halaman ── */
+  const katBox = document.getElementById('katBox');
+  document.getElementById('toggleKat')?.addEventListener('click', () => {
+    katBox?.toggleAttribute('hidden');
+    (document.getElementById('katNama') as HTMLInputElement | null)?.focus();
+  });
+
+  document.getElementById('katSimpan')?.addEventListener('click', async () => {
+    const input = document.getElementById('katNama') as HTMLInputElement;
+    const pesan = document.getElementById('katMsg')!;
+    const nama = input.value.trim();
+
+    if (nama.length < 2) {
+      pesan.textContent = 'Nama kategori minimal 2 karakter.';
+      return;
+    }
+
+    const res = await fetch('/api/categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: nama }),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      pesan.textContent = data.error;
+      return;
+    }
+
+    const select = document.getElementById('categoryId') as HTMLSelectElement;
+    const opsi = new Option(data.name, data.id, true, true);
+    select.add(opsi);
+    input.value = '';
+    pesan.textContent = '';
+    katBox?.setAttribute('hidden', '');
+  });
+
+  /* ── Gambar yang ditahan sebelum proyek tersimpan ── */
+  let antrian: File[] = [];
+
+  const grid = document.getElementById('stageGrid');
+  const stageHint = document.getElementById('stageHint');
+
+  function gambarUlang() {
+    if (!grid) return;
+    grid.innerHTML = '';
+    stageHint?.toggleAttribute('hidden', antrian.length === 0);
+
+    antrian.forEach((file, i) => {
+      const kotak = document.createElement('figure');
+      kotak.className = 'stage-item';
+
+      const img = document.createElement('img');
+      img.src = URL.createObjectURL(file);
+      img.alt = file.name;
+      kotak.appendChild(img);
+
+      if (i === 0) {
+        const tag = document.createElement('span');
+        tag.className = 'cover-tag annot';
+        tag.textContent = 'Sampul';
+        kotak.appendChild(tag);
+      }
+
+      const alat = document.createElement('div');
+      alat.className = 'stage-tools';
+
+      const buat = (teks: string, judul: string, aksi: () => void, mati = false) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = teks;
+        b.title = judul;
+        b.disabled = mati;
+        b.addEventListener('click', aksi);
+        alat.appendChild(b);
+      };
+
+      buat('←', 'Geser ke kiri', () => {
+        [antrian[i - 1], antrian[i]] = [antrian[i], antrian[i - 1]];
+        gambarUlang();
+      }, i === 0);
+
+      buat('→', 'Geser ke kanan', () => {
+        [antrian[i + 1], antrian[i]] = [antrian[i], antrian[i + 1]];
+        gambarUlang();
+      }, i === antrian.length - 1);
+
+      buat('★', 'Jadikan sampul', () => {
+        antrian.unshift(...antrian.splice(i, 1));
+        gambarUlang();
+      }, i === 0);
+
+      buat('×', 'Buang gambar', () => {
+        antrian.splice(i, 1);
+        gambarUlang();
+      });
+
+      kotak.appendChild(alat);
+      grid.appendChild(kotak);
+    });
+  }
+
+  if (!isEdit) {
+    const input = document.getElementById('newFiles') as HTMLInputElement | null;
+    const zone = document.getElementById('newDrop');
+
+    document.getElementById('newPick')?.addEventListener('click', () => input?.click());
+
+    input?.addEventListener('change', () => {
+      if (input.files) antrian.push(...Array.from(input.files).filter((f) => f.type.startsWith('image/')));
+      input.value = '';
+      gambarUlang();
+    });
+
+    ['dragover', 'dragenter'].forEach((ev) =>
+      zone?.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add('over'); }),
+    );
+    ['dragleave', 'drop'].forEach((ev) =>
+      zone?.addEventListener(ev, () => zone.classList.remove('over')),
+    );
+    zone?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const files = (e as DragEvent).dataTransfer?.files;
+      if (files) antrian.push(...Array.from(files).filter((f) => f.type.startsWith('image/')));
+      gambarUlang();
+    });
+  }
+
+  /* ── Simpan ── */
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('formMsg')!;
+    const btn = form.querySelector('button[type=submit]') as HTMLButtonElement;
+    const fd = new FormData(form);
+
+    const payload = {
+      title: fd.get('title'),
+      summary: fd.get('summary'),
+      location: fd.get('location'),
+      year: Number(fd.get('year')),
+      clientName: fd.get('clientName') || null,
+      categoryId: fd.get('categoryId'),
+      isPublished: (document.getElementById('isPublished') as HTMLInputElement).checked,
+    };
+
+    const labelAwal = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan…';
+
+    const res = await fetch(isEdit ? `/api/projects/${form.dataset.id}` : '/api/projects', {
+      method: isEdit ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      msg.innerHTML = `<div class="alert alert-error">${data.error}</div>`;
+      btn.disabled = false;
+      btn.textContent = labelAwal;
+      msg.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    // Proyek baru: gambar yang sudah dipilih langsung ikut diunggah.
+    if (!isEdit && antrian.length > 0) {
+      btn.textContent = 'Mengunggah gambar…';
+      const gambar = new FormData();
+      antrian.forEach((f) => gambar.append('images', f));
+
+      const unggah = await fetch(`/api/projects/${data.id}/images`, {
+        method: 'POST',
+        body: gambar,
+      });
+
+      if (!unggah.ok) {
+        const galat = await unggah.json().catch(() => ({}));
+        msg.innerHTML = `<div class="alert alert-error">Proyek tersimpan, tetapi gambar gagal diunggah: ${
+          galat.error ?? 'kesalahan tidak diketahui'
+        }. Lanjutkan lewat tombol Ubah.</div>`;
+        btn.disabled = false;
+        btn.textContent = labelAwal;
+        return;
+      }
+    }
+
+    location.href = '/admin/proyek';
+  });
+</script>
+
+<style>
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1.7fr 1fr;
+    gap: var(--sp-12);
+    align-items: start;
+  }
+
+  @media (max-width: 900px) {
+    .form-grid { grid-template-columns: 1fr; gap: var(--sp-6); }
+  }
+
+  .col-side {
+    padding: var(--sp-6);
+    border: var(--hairline);
+    background: rgba(255, 255, 255, 0.45);
+  }
+
+  .col-main .textarea { min-height: 12rem; }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    cursor: pointer;
+    font-size: 0.94rem;
+  }
+
+  .check input { width: 16px; height: 16px; accent-color: var(--brass); }
+
+  .form-actions {
+    display: flex;
+    gap: var(--sp-3);
+    margin-top: var(--sp-8);
+    padding-top: var(--sp-6);
+    border-top: var(--hairline);
+  }
+
+  /* Tambah kategori */
+  .tambah-kat {
+    margin-top: var(--sp-3);
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    color: var(--brass);
+    font-size: 0.84rem;
+    border-bottom: 1px solid currentColor;
+  }
+
+  .kat-box {
+    margin-top: var(--sp-4);
+    padding: var(--sp-4);
+    border: 1px dashed rgba(22, 21, 15, 0.25);
+  }
+
+  .kat-box .btn { margin-top: var(--sp-3); }
+
+  /* Unggah gambar pada proyek baru */
+  .upload-zone {
+    padding: var(--sp-10) var(--sp-6);
+    text-align: center;
+    border: 1px dashed rgba(22, 21, 15, 0.25);
+    transition: border-color 0.3s var(--ease), background 0.3s var(--ease);
+  }
+
+  .upload-zone.over { border-color: var(--brass); background: rgba(156, 124, 63, 0.06); }
+  .upload-text { margin-bottom: var(--sp-4); opacity: 0.6; }
+  .upload-zone .hint { margin-top: var(--sp-4); }
+
+  .stage-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: var(--sp-3);
+    margin-top: var(--sp-4);
+  }
+
+  .stage-item {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    border: var(--hairline);
+    overflow: hidden;
+  }
+
+  .stage-item img { width: 100%; height: 100%; object-fit: cover; }
+
+  .cover-tag {
+    position: absolute;
+    bottom: var(--sp-2);
+    left: var(--sp-2);
+    background: var(--ink);
+    color: var(--paper);
+    padding: 2px 7px;
+    font-size: 0.58rem;
+  }
+
+  .stage-tools {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: flex;
+    gap: 1px;
+  }
+
+  .stage-tools button {
+    width: 26px;
+    height: 26px;
+    background: rgba(22, 21, 15, 0.85);
+    color: var(--paper);
+    border: 0;
+    cursor: pointer;
+    font-size: 0.85rem;
+    line-height: 1;
+    transition: background 0.25s var(--ease), opacity 0.25s var(--ease);
+  }
+
+  .stage-tools button:hover:not(:disabled) { background: var(--brass); }
+  .stage-tools button:disabled { opacity: 0.3; cursor: not-allowed; }
+</style>

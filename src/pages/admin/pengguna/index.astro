@@ -1,0 +1,135 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { prisma } from '../../../lib/prisma';
+import { formatDate } from '../../../lib/utils';
+
+const params = Astro.url.searchParams;
+const filter = params.get('f') ?? 'ALL';
+const q = (params.get('q') ?? '').trim();
+
+const where: any = {};
+if (filter === 'BANNED') where.isBanned = true;
+if (filter === 'ADMIN') where.role = 'ADMIN';
+if (q) where.fullName = { contains: q, mode: 'insensitive' };
+
+const [users, total, jumlahBanned, jumlahAdmin] = await Promise.all([
+  prisma.profile.findMany({
+    where,
+    include: { _count: { select: { reviews: true, messages: true } } },
+    // Administrator selalu di deret teratas supaya tidak tergeser oleh
+    // pendaftar baru, lalu sisanya diurutkan dari yang terbaru mendaftar.
+    orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
+  }),
+  prisma.profile.count(),
+  prisma.profile.count({ where: { isBanned: true } }),
+  prisma.profile.count({ where: { role: 'ADMIN' } }),
+]);
+
+const meId = Astro.locals.userId;
+const asal = Astro.url.pathname + Astro.url.search;
+
+const tabs = [
+  { key: 'ALL', label: 'Semua', n: total },
+  { key: 'ADMIN', label: 'Administrator', n: jumlahAdmin },
+  { key: 'BANNED', label: 'Dibekukan', n: jumlahBanned },
+];
+
+const buatUrl = (patch: Record<string, string>) => {
+  const sp = new URLSearchParams(params);
+  Object.entries(patch).forEach(([k, v]) => (v ? sp.set(k, v) : sp.delete(k)));
+  const teks = sp.toString();
+  return teks ? `/admin/pengguna?${teks}` : '/admin/pengguna';
+};
+---
+
+<AdminLayout title="Pengguna">
+  <header class="page-top">
+    <p class="annot">Dashboard</p>
+    <h1 class="h-title">Pengguna terdaftar</h1>
+    <p class="muted sub">
+      Daftar akun yang mendaftar di website, beserta pengaturan peran dan pembekuan akun.
+    </p>
+  </header>
+
+  <!-- Pencarian nama, untuk menemukan akun bermasalah dengan cepat -->
+  <form method="GET" class="filter-bar">
+    <div class="filter-item grow">
+      <label for="q">Cari nama pengguna</label>
+      <input id="q" name="q" class="input" value={q} placeholder="Ketik sebagian nama" />
+    </div>
+
+    {filter !== 'ALL' && <input type="hidden" name="f" value={filter} />}
+
+    <div class="filter-item">
+      <button type="submit" class="btn btn-sm">Cari</button>
+    </div>
+
+    {q && (
+      <div class="filter-item">
+        <a href={buatUrl({ q: '' })} class="btn btn-sm btn-ghost">Hapus pencarian</a>
+      </div>
+    )}
+  </form>
+
+  <nav class="tabs">
+    {tabs.map((t) => (
+      <a href={buatUrl({ f: t.key === 'ALL' ? '' : t.key })} class:list={['tab', { on: filter === t.key }]}>
+        {t.label} <span class="tab-n">{t.n}</span>
+      </a>
+    ))}
+  </nav>
+
+  {users.length > 0 ? (
+    <div class="table-scroll panel">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Nama</th><th>Email</th><th>Peran</th><th>Status</th>
+            <th>Ulasan</th><th>Pesan</th><th>Bergabung</th><th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((u) => (
+            <tr class:list={{ 'row-admin': u.role === 'ADMIN' }}>
+              <td>
+                <strong>{u.fullName}</strong>
+                {u.id === meId && <span class="annot you"> (Anda)</span>}
+              </td>
+              <td class="muted">{u.email}</td>
+              <td>
+                <span class:list={['badge', u.role === 'ADMIN' ? 'badge-approved' : 'badge-draft']}>
+                  {u.role === 'ADMIN' ? 'Administrator' : 'Pengguna'}
+                </span>
+              </td>
+              <td>
+                <span class:list={['badge', u.isBanned ? 'badge-rejected' : 'badge-approved']}>
+                  {u.isBanned ? 'Dibekukan' : 'Aktif'}
+                </span>
+              </td>
+              <td class="muted">{u._count.reviews}</td>
+              <td class="muted">{u._count.messages}</td>
+              <td class="muted">{formatDate(u.createdAt)}</td>
+              <td>
+                <div class="row-actions">
+                  <a href={`/admin/pengguna/${u.id}?dari=${encodeURIComponent(asal)}`} class="btn-xs solid">
+                    Lihat detail
+                  </a>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div class="empty">
+      <p>{q ? `Tidak ada pengguna dengan nama "${q}".` : 'Belum ada pengguna pada kategori ini.'}</p>
+      {q && <a href={buatUrl({ q: '' })} class="btn btn-sm btn-ghost">Hapus pencarian</a>}
+    </div>
+  )}
+
+  <style>
+    .you { color: var(--brass); }
+    .row-admin { background: rgba(156, 124, 63, 0.07); }
+  </style>
+</AdminLayout>

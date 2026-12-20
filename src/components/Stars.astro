@@ -1,0 +1,14 @@
+---
+interface Props { rating: number; showValue?: boolean }
+const { rating, showValue = false } = Astro.props;
+const rounded = Math.round(rating);
+---
+
+<span class="row" style="gap:.5rem">
+  <span class="stars" role="img" aria-label={`Nilai ${rating.toFixed(1)} dari 5`}>
+    {[1, 2, 3, 4, 5].map((n) => (
+      <span class={n <= rounded ? '' : 'off'}>★</span>
+    ))}
+  </span>
+  {showValue && <span class="annot annot-muted">{rating.toFixed(1)} / 5</span>}
+</span>

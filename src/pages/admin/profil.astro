@@ -1,0 +1,237 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import PasswordField from '../../components/PasswordField.astro';
+import OtpBoxes from '../../components/OtpBoxes.astro';
+import ResendOtp from '../../components/ResendOtp.astro';
+import Popup from '../../components/Popup.astro';
+import FormGuard from '../../components/FormGuard.astro';
+import { supabaseServer } from '../../lib/supabase';
+import { prisma } from '../../lib/prisma';
+import { passwordProblems } from '../../lib/auth';
+import { formatDate } from '../../lib/utils';
+
+const { userId } = Astro.locals;
+if (!userId) return Astro.redirect('/masuk?next=/admin/profil');
+
+const profile = await prisma.profile.findUnique({ where: { id: userId } });
+if (!profile) return Astro.redirect('/keluar');
+
+let error: string | null = null;
+let success: string | null = null;
+let tahapOtp = false;
+let baruDikirim = false;
+let kodeSalah = false;
+
+let fullName = profile.fullName;
+let newPassword = '';
+let confirmPassword = '';
+const fieldError: Record<string, string> = {};
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const aksi = String(form.get('action') ?? '');
+  const supabase = supabaseServer(Astro.cookies);
+
+  if (aksi === 'profil') {
+    fullName = String(form.get('fullName') ?? '').trim();
+    if (fullName.length < 2) {
+      fieldError.fullName = 'Nama lengkap minimal 2 karakter.';
+    } else {
+      await prisma.profile.update({ where: { id: userId }, data: { fullName } });
+      return Astro.redirect('/admin/profil?ok=1');
+    }
+  }
+
+  if (aksi === 'kirim_otp' || aksi === 'kirim_ulang') {
+    const { error: otpError } = await supabase.auth.signInWithOtp({
+      email: profile.email,
+      options: { shouldCreateUser: false },
+    });
+    if (otpError) {
+      error = 'Gagal mengirim kode verifikasi. Coba beberapa saat lagi.';
+    } else {
+      tahapOtp = true;
+      baruDikirim = true;
+      success = `Kode verifikasi dikirim ke ${profile.email}.`;
+    }
+  }
+
+  if (aksi === 'ganti_password') {
+    tahapOtp = true;
+    const token = String(form.get('token') ?? '').trim();
+    newPassword = String(form.get('newPassword') ?? '');
+    confirmPassword = String(form.get('confirmPassword') ?? '');
+
+    if (!newPassword) {
+      fieldError.newPassword = 'Kata sandi baru wajib diisi.';
+    } else {
+      const kurang = passwordProblems(newPassword);
+      if (kurang.length)
+        fieldError.newPassword = `Kata sandi kurang: ${kurang.join(', ').toLowerCase()}.`;
+    }
+
+    if (!confirmPassword) fieldError.confirmPassword = 'Konfirmasi kata sandi wajib diisi.';
+    else if (confirmPassword !== newPassword)
+      fieldError.confirmPassword = 'Konfirmasi kata sandi belum cocok.';
+
+    if (!/^[0-9]{6}$/.test(token)) {
+      kodeSalah = true;
+    } else if (Object.keys(fieldError).length === 0) {
+      const { error: verifyError } = await supabase.auth.verifyOtp({
+        email: profile.email,
+        token,
+        type: 'email',
+      });
+
+      if (verifyError) {
+        kodeSalah = true;
+      } else {
+        const { error: passError } = await supabase.auth.updateUser({ password: newPassword });
+        if (passError) error = 'Gagal mengganti kata sandi. Coba ulangi prosesnya.';
+        else return Astro.redirect('/admin/profil?ok=2');
+      }
+    }
+  }
+}
+
+const ok = Astro.url.searchParams.get('ok');
+if (ok === '1') success = 'Profil berhasil diperbarui.';
+if (ok === '2') success = 'Kata sandi berhasil diperbarui.';
+---
+
+<AdminLayout title="Profil saya">
+  <header class="page-top">
+    <p class="annot">Dashboard</p>
+    <h1 class="h-title">Profil saya</h1>
+    <p class="muted sub">Data akun administrator yang sedang Anda pakai.</p>
+  </header>
+
+  {error && <div class="alert alert-error">{error}</div>}
+  {success && <div class="alert alert-ok">{success}</div>}
+
+  <div class="kolom">
+    <section class="panel blok">
+      <div class="panel-head"><h2 class="panel-title">Data diri</h2></div>
+      <div class="blok-isi">
+        <form method="POST" data-validate>
+          <input type="hidden" name="action" value="profil" />
+          <div class="field">
+            <label for="fullName">Nama lengkap</label>
+            <input
+              id="fullName"
+              name="fullName"
+              class="input"
+              value={fullName}
+              data-check="required minlen:2"
+              data-label="Nama lengkap"
+            />
+            <p class="field-error" data-error-for="fullName">{fieldError.fullName}</p>
+          </div>
+
+          <dl class="info">
+            <div class="info-row">
+              <dt class="annot">Email</dt>
+              <dd>{profile.email}</dd>
+            </div>
+            <div class="info-row">
+              <dt class="annot">Peran</dt>
+              <dd>Administrator</dd>
+            </div>
+            <div class="info-row">
+              <dt class="annot">Bergabung</dt>
+              <dd>{formatDate(profile.createdAt)}</dd>
+            </div>
+          </dl>
+
+          <button type="submit" class="btn btn-sm">Simpan perubahan</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="panel blok">
+      <div class="panel-head"><h2 class="panel-title">Ganti kata sandi</h2></div>
+      <div class="blok-isi">
+        {!tahapOtp ? (
+          <form method="POST">
+            <input type="hidden" name="action" value="kirim_otp" />
+            <p class="ket">
+              Kode verifikasi akan dikirim ke <strong>{profile.email}</strong> untuk memastikan
+              ini benar-benar Anda.
+            </p>
+            <button type="submit" class="btn btn-sm">Kirim kode verifikasi</button>
+          </form>
+        ) : (
+          <>
+            <form method="POST" data-validate>
+              <input type="hidden" name="action" value="ganti_password" />
+
+              <OtpBoxes />
+
+              <PasswordField
+                id="newPassword"
+                name="newPassword"
+                label="Kata sandi baru"
+                rules
+                value={newPassword}
+                error={fieldError.newPassword}
+              />
+
+              <PasswordField
+                id="confirmPassword"
+                name="confirmPassword"
+                label="Konfirmasi kata sandi baru"
+                matchWith="newPassword"
+                value={confirmPassword}
+                error={fieldError.confirmPassword}
+              />
+
+              <button type="submit" class="btn btn-sm">Ganti kata sandi</button>
+            </form>
+
+            <ResendOtp
+              fields={{ action: 'kirim_ulang' }}
+              cooldownKey="admin-profil"
+              justSent={baruDikirim}
+            />
+          </>
+        )}
+      </div>
+    </section>
+  </div>
+
+  <Popup
+    title="Kode verifikasi salah"
+    message="Kode yang Anda masukkan tidak cocok atau sudah kedaluwarsa. Kata sandi yang sudah diketik tetap tersimpan — cukup masukkan ulang kodenya."
+    open={kodeSalah}
+    clearOtp="token"
+    buttonLabel="Coba lagi"
+  />
+
+  <FormGuard />
+
+  <style>
+    .kolom {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+      gap: var(--sp-6);
+      align-items: start;
+      max-width: 60rem;
+    }
+
+    .blok-isi { padding: var(--sp-6); }
+    .ket { font-size: 0.92rem; opacity: 0.7; margin-bottom: var(--sp-6); line-height: 1.7; }
+
+    .info {
+      display: grid;
+      gap: var(--sp-3);
+      padding: var(--sp-4) 0;
+      margin-bottom: var(--sp-6);
+      border-top: var(--hairline);
+      border-bottom: var(--hairline);
+    }
+
+    .info-row { display: flex; gap: var(--sp-4); align-items: baseline; }
+    .info-row dt { min-width: 6rem; flex-shrink: 0; }
+    .info-row dd { font-size: 0.96rem; word-break: break-word; }
+  </style>
+</AdminLayout>

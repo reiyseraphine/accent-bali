@@ -1,0 +1,246 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Stars from '../../../components/Stars.astro';
+import { prisma } from '../../../lib/prisma';
+import { formatDate } from '../../../lib/utils';
+
+const { id } = Astro.params;
+
+// Halaman asal, supaya tombol kembali membawa admin ke tempat ia menekan tautan.
+const dariParam = Astro.url.searchParams.get('dari') ?? '';
+const kembaliKe = dariParam.startsWith('/') ? dariParam : '/admin/pengguna';
+
+const user = await prisma.profile.findUnique({
+  where: { id: id! },
+  include: {
+    reviews: {
+      include: { project: { select: { title: true, slug: true } } },
+      orderBy: { createdAt: 'desc' },
+    },
+    messages: { orderBy: { createdAt: 'desc' } },
+  },
+});
+
+if (!user) return Astro.redirect('/admin/pengguna');
+
+const meId = Astro.locals.userId;
+const diriSendiri = user.id === meId;
+
+const identitas = [
+  { label: 'Nama lengkap', value: user.fullName },
+  { label: 'Email', value: user.email },
+  { label: 'Peran', value: user.role === 'ADMIN' ? 'Administrator' : 'Pengguna terdaftar' },
+  { label: 'Status akun', value: user.isBanned ? 'Dibekukan' : 'Aktif' },
+  { label: 'Tanggal bergabung', value: formatDate(user.createdAt) },
+  ...(user.bannedAt ? [{ label: 'Dibekukan sejak', value: formatDate(user.bannedAt) }] : []),
+  { label: 'ID akun', value: user.id },
+];
+
+const labelStatus = {
+  PENDING: 'Menunggu',
+  APPROVED: 'Disetujui',
+  REJECTED: 'Ditolak',
+} as const;
+---
+
+<AdminLayout title={`Pengguna — ${user.fullName}`}>
+  <a href={kembaliKe} class="btn btn-sm btn-ghost back-link">← Kembali</a>
+
+  <header class="spread page-top">
+    <div>
+      <p class="annot">Pengguna / Detail</p>
+      <h1 class="h-title">{user.fullName}</h1>
+      <p class="muted sub">{user.email}</p>
+    </div>
+
+    {!diriSendiri && user.role !== 'ADMIN' && (
+      <div class="row" style="gap:.5rem">
+        {user.isBanned ? (
+          <button class="btn btn-sm btn-brass" data-ban="0" data-id={user.id} data-nama={user.fullName}>
+            Aktifkan kembali
+          </button>
+        ) : (
+          <button class="btn btn-sm btn-danger" data-ban="1" data-id={user.id} data-nama={user.fullName}>
+            Bekukan akun (banned)
+          </button>
+        )}
+        <button class="btn btn-sm btn-ghost" data-role="ADMIN" data-id={user.id} data-nama={user.fullName}>
+          Jadikan administrator
+        </button>
+      </div>
+    )}
+
+    {!diriSendiri && user.role === 'ADMIN' && (
+      <button class="btn btn-sm btn-ghost" data-role="USER" data-id={user.id} data-nama={user.fullName}>
+        Jadikan pengguna biasa
+      </button>
+    )}
+  </header>
+
+  {user.isBanned && (
+    <div class="alert alert-error">
+      Akun ini dibekukan. Saat membuka website, pengguna akan menerima pemberitahuan bahwa
+      akunnya telah dibekukan dan tidak dapat mengirim ulasan maupun pesan. Seluruh ulasannya
+      yang sudah disetujui juga otomatis tersembunyi dari pengunjung, dan akan tampil kembali
+      bila akun ini diaktifkan lagi.
+    </div>
+  )}
+
+  {diriSendiri && (
+    <div class="alert alert-info">Ini akun Anda sendiri, jadi tidak dapat diubah dari sini.</div>
+  )}
+
+  <section class="panel identitas">
+    <div class="panel-head"><h2 class="panel-title">Identitas pengguna</h2></div>
+    <dl class="ident-grid">
+      {identitas.map((i) => (
+        <div class="ident">
+          <dt class="annot">{i.label}</dt>
+          <dd>{i.value}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+
+  <section class="panel blok">
+    <div class="panel-head"><h2 class="panel-title">Ulasan ({user.reviews.length})</h2></div>
+    {user.reviews.length > 0 ? (
+      <ul class="sub-list">
+        {user.reviews.map((r) => (
+          <li class="sub-item">
+            <div class="sub-head">
+              <Stars rating={r.rating} />
+              <span class:list={['badge', `badge-${r.status.toLowerCase()}`]}>
+                {labelStatus[r.status]}
+              </span>
+            </div>
+            <p class="sub-text">{r.comment}</p>
+            <div class="sub-foot">
+              <span class="annot annot-muted">{r.project.title} · {formatDate(r.createdAt)}</span>
+              <a
+                href={`/portfolio/${r.project.slug}?dari=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}&sorot=${r.id}#ulasan-${r.id}`}
+                class="btn-xs"
+              >
+                Lihat di website
+              </a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="kosong">Pengguna ini belum pernah mengirim ulasan.</p>
+    )}
+  </section>
+
+  <section class="panel blok">
+    <div class="panel-head"><h2 class="panel-title">Pesan terkirim ({user.messages.length})</h2></div>
+    {user.messages.length > 0 ? (
+      <ul class="sub-list">
+        {user.messages.map((m) => (
+          <li class="sub-item">
+            <div class="sub-head">
+              <strong>{m.subject}</strong>
+              <span class:list={['badge', m.isRead ? 'badge-approved' : 'badge-pending']}>
+                {m.isRead ? 'Sudah dibaca' : 'Belum dibaca'}
+              </span>
+            </div>
+            <p class="sub-text">{m.message}</p>
+            <div class="sub-foot">
+              <span class="annot annot-muted">{formatDate(m.createdAt)}</span>
+              <a href="/admin/pesan" class="btn-xs">Buka di daftar pesan</a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="kosong">Pengguna ini belum pernah mengirim pesan.</p>
+    )}
+  </section>
+
+  <script>
+    async function ubah(id: string, body: Record<string, unknown>, pesanGagal: string) {
+      const res = await fetch(`/api/users/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        location.reload();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      alert(data.error ?? pesanGagal);
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('[data-ban]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bekukan = btn.dataset.ban === '1';
+        const teks = bekukan
+          ? `Bekukan akun ${btn.dataset.nama}? Pengguna akan menerima pemberitahuan saat membuka akunnya.`
+          : `Aktifkan kembali akun ${btn.dataset.nama}?`;
+        if (!confirm(teks)) return;
+        btn.disabled = true;
+        ubah(btn.dataset.id!, { isBanned: bekukan }, 'Gagal mengubah status akun.');
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const jadiAdmin = btn.dataset.role === 'ADMIN';
+        const teks = jadiAdmin
+          ? `Jadikan ${btn.dataset.nama} administrator? Ia akan bisa mengelola seluruh isi website.`
+          : `Turunkan ${btn.dataset.nama} menjadi pengguna biasa?`;
+        if (!confirm(teks)) return;
+        btn.disabled = true;
+        ubah(btn.dataset.id!, { role: btn.dataset.role }, 'Gagal mengubah peran pengguna.');
+      });
+    });
+  </script>
+
+  <style>
+    .page-top { margin-bottom: var(--sp-8); align-items: flex-start; }
+    .blok { margin-top: var(--sp-8); }
+
+    .ident-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    }
+
+    .ident {
+      padding: var(--sp-4) var(--sp-6);
+      border-right: var(--hairline);
+      border-bottom: var(--hairline);
+    }
+
+    .ident dt { margin-bottom: var(--sp-2); }
+    .ident dd { font-size: 1rem; word-break: break-word; }
+
+    .sub-list { list-style: none; }
+
+    .sub-item { padding: var(--sp-6); border-bottom: var(--hairline); }
+    .sub-item:last-child { border-bottom: 0; }
+
+    .sub-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--sp-4);
+      flex-wrap: wrap;
+      margin-bottom: var(--sp-3);
+    }
+
+    .sub-text { line-height: 1.7; max-width: 70ch; white-space: pre-wrap; }
+
+    .sub-foot {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--sp-4);
+      flex-wrap: wrap;
+      margin-top: var(--sp-4);
+    }
+
+    .kosong { padding: var(--sp-8) var(--sp-6); opacity: 0.6; }
+    .link-u { border-bottom: 1px solid transparent; }
+    .link-u:hover { border-bottom-color: var(--brass); }
+  </style>
+</AdminLayout>

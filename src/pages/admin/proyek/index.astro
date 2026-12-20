@@ -1,0 +1,199 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { prisma } from '../../../lib/prisma';
+import { formatDate } from '../../../lib/utils';
+
+const params = Astro.url.searchParams;
+const q = (params.get('q') ?? '').trim();
+const kategori = params.get('kategori') ?? '';
+const status = params.get('status') ?? 'SEMUA';
+const urut = params.get('urut') ?? 'dibuat-baru';
+
+const where: any = {};
+if (kategori) where.category = { slug: kategori };
+if (status === 'TERBIT') where.isPublished = true;
+if (status === 'DRAF') where.isPublished = false;
+if (q) {
+  where.OR = [
+    { title: { contains: q, mode: 'insensitive' } },
+    { location: { contains: q, mode: 'insensitive' } },
+  ];
+}
+
+// Pilihan pengurutan: tahun proyek selesai, atau tanggal diunggah ke web.
+const orderBy: any =
+  urut === 'tahun-baru'
+    ? [{ year: 'desc' }, { createdAt: 'desc' }]
+    : urut === 'tahun-lama'
+      ? [{ year: 'asc' }, { createdAt: 'desc' }]
+      : urut === 'dibuat-lama'
+        ? { createdAt: 'asc' }
+        : { createdAt: 'desc' };
+
+const [projects, categories, jumlahSemua, jumlahTerbit, jumlahDraf] = await Promise.all([
+  prisma.project.findMany({
+    where,
+    include: { category: true, _count: { select: { images: true, reviews: true } } },
+    orderBy,
+  }),
+  prisma.category.findMany({ orderBy: { name: 'asc' } }),
+  prisma.project.count(),
+  prisma.project.count({ where: { isPublished: true } }),
+  prisma.project.count({ where: { isPublished: false } }),
+]);
+
+// Menyusun ulang alamat halaman tanpa menghilangkan penyaring lain yang aktif.
+const buatUrl = (patch: Record<string, string>) => {
+  const sp = new URLSearchParams(params);
+  Object.entries(patch).forEach(([k, v]) => (v ? sp.set(k, v) : sp.delete(k)));
+  const teks = sp.toString();
+  return teks ? `/admin/proyek?${teks}` : '/admin/proyek';
+};
+
+const asal = Astro.url.pathname + Astro.url.search;
+
+const tabStatus = [
+  { key: 'SEMUA', label: 'Semua', n: jumlahSemua },
+  { key: 'TERBIT', label: 'Terbit', n: jumlahTerbit },
+  { key: 'DRAF', label: 'Draf', n: jumlahDraf },
+];
+
+const pilihanUrut = [
+  { key: 'dibuat-baru', label: 'Terbaru diunggah' },
+  { key: 'dibuat-lama', label: 'Terlama diunggah' },
+  { key: 'tahun-baru', label: 'Tahun proyek terbaru' },
+  { key: 'tahun-lama', label: 'Tahun proyek terlama' },
+];
+
+const adaPenyaring = !!(q || kategori || status !== 'SEMUA' || urut !== 'dibuat-baru');
+---
+
+<AdminLayout title="Proyek">
+  <header class="spread page-top">
+    <div>
+      <p class="annot">Dashboard</p>
+      <h1 class="h-title">Proyek</h1>
+      <p class="muted sub">
+        Proyek tidak dapat dihapus. Untuk menyembunyikannya dari pengunjung, ubah statusnya
+        menjadi draf lewat tombol Ubah.
+      </p>
+    </div>
+    <a href="/admin/proyek/baru" class="btn btn-sm">+ Proyek baru</a>
+  </header>
+
+  <!-- Penyaring: pencarian, kategori, dan urutan -->
+  <form method="GET" class="filter-bar">
+    <div class="filter-item grow">
+      <label for="q">Cari judul atau lokasi</label>
+      <input id="q" name="q" class="input" value={q} placeholder="Ketik Disini" />
+    </div>
+
+    <div class="filter-item">
+      <label for="kategori">Kategori</label>
+      <select id="kategori" name="kategori" class="select">
+        <option value="">Semua kategori</option>
+        {categories.map((c) => (
+          <option value={c.slug} selected={kategori === c.slug}>{c.name}</option>
+        ))}
+      </select>
+    </div>
+
+    <div class="filter-item">
+      <label for="urut">Urutkan</label>
+      <select id="urut" name="urut" class="select">
+        {pilihanUrut.map((u) => (
+          <option value={u.key} selected={urut === u.key}>{u.label}</option>
+        ))}
+      </select>
+    </div>
+
+    {status !== 'SEMUA' && <input type="hidden" name="status" value={status} />}
+
+    <div class="filter-item">
+      <button type="submit" class="btn btn-sm">Terapkan</button>
+    </div>
+
+    {adaPenyaring && (
+      <div class="filter-item">
+        <a href="/admin/proyek" class="btn btn-sm btn-ghost">Atur ulang</a>
+      </div>
+    )}
+  </form>
+
+  <!-- Saringan status; juga bisa diklik dari lencana pada tabel -->
+  <nav class="tabs">
+    {tabStatus.map((t) => (
+      <a href={buatUrl({ status: t.key === 'SEMUA' ? '' : t.key })} class:list={['tab', { on: status === t.key }]}>
+        {t.label} <span class="tab-n">{t.n}</span>
+      </a>
+    ))}
+  </nav>
+
+  {projects.length > 0 ? (
+    <div class="table-scroll panel">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Sampul</th><th>Judul</th><th>Kategori</th><th>Lokasi</th>
+            <th>Tahun</th><th>Gambar</th><th>Status</th><th>Diunggah</th><th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {projects.map((p) => (
+            <tr>
+              <td>
+                {p.coverUrl
+                  ? <img src={p.coverUrl} alt="" class="thumb-mini" />
+                  : <div class="thumb-mini thumb-blank"></div>}
+              </td>
+              <td><strong>{p.title}</strong></td>
+              <td class="muted">
+                <a href={buatUrl({ kategori: p.category.slug })} class="cell-link">{p.category.name}</a>
+              </td>
+              <td class="muted">{p.location}</td>
+              <td class="muted">{p.year}</td>
+              <td class="muted">{p._count.images}</td>
+              <td>
+                <a
+                  href={buatUrl({ status: p.isPublished ? 'TERBIT' : 'DRAF' })}
+                  class:list={['badge', p.isPublished ? 'badge-approved' : 'badge-draft']}
+                  title={`Tampilkan hanya proyek ${p.isPublished ? 'terbit' : 'draf'}`}
+                >
+                  {p.isPublished ? 'Terbit' : 'Draf'}
+                </a>
+              </td>
+              <td class="muted">{formatDate(p.createdAt)}</td>
+              <td>
+                <div class="row-actions">
+                  <a href={`/admin/proyek/${p.id}?dari=${encodeURIComponent(asal)}`} class="btn-xs solid">Ubah</a>
+                  <a
+                    href={`/portfolio/${p.slug}?dari=${encodeURIComponent(asal)}`}
+                    class="btn-xs"
+                  >
+                    Lihat di website
+                  </a>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ) : (
+    <div class="empty">
+      <p>{adaPenyaring ? 'Tidak ada proyek yang cocok dengan penyaring ini.' : 'Belum ada proyek yang tersimpan.'}</p>
+      {adaPenyaring
+        ? <a href="/admin/proyek" class="btn btn-sm btn-ghost">Atur ulang penyaring</a>
+        : <a href="/admin/proyek/baru" class="btn btn-sm">Tambah proyek pertama</a>}
+    </div>
+  )}
+
+  <style>
+    .page-top { margin-bottom: var(--sp-8); }
+    .h-title { font-size: 2.4rem; margin-top: var(--sp-2); }
+    .thumb-mini { width: 56px; height: 42px; object-fit: cover; border: var(--hairline); }
+    .thumb-blank { background: var(--paper-warm); }
+    .cell-link { border-bottom: 1px solid transparent; }
+    .cell-link:hover { border-bottom-color: var(--brass); }
+  </style>
+</AdminLayout>

@@ -1,0 +1,29 @@
+---
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import ProjectForm from '../../../components/ProjectForm.astro';
+import { prisma } from '../../../lib/prisma';
+
+const categories = await prisma.category.findMany({ orderBy: { name: 'asc' } });
+---
+
+<AdminLayout title="Proyek baru">
+  <a href="/admin/proyek" class="btn btn-sm btn-ghost back-link">← Kembali ke daftar proyek</a>
+
+  <header class="page-top">
+    <p class="annot">Proyek / Baru</p>
+    <h1 class="h-title">Tambah proyek</h1>
+    <p class="muted sub">
+      Isi data proyek dan pilih gambarnya sekaligus. Setelah disimpan, Anda langsung kembali
+      ke daftar proyek.
+    </p>
+  </header>
+
+  {categories.length === 0 && (
+    <div class="alert alert-info">
+      Belum ada kategori. Gunakan tombol <strong>+ Tambah kategori baru</strong> di kolom kanan
+      untuk membuat kategori pertama.
+    </div>
+  )}
+
+  <ProjectForm categories={categories} />
+</AdminLayout>

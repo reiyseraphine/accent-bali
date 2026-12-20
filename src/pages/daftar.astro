@@ -1,0 +1,141 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+import PasswordField from '../components/PasswordField.astro';
+import FormGuard from '../components/FormGuard.astro';
+import { supabaseServer } from '../lib/supabase';
+import { ensureProfile, isValidEmail, passwordProblems } from '../lib/auth';
+
+if (Astro.locals.userId) {
+  return Astro.redirect(Astro.locals.role === 'ADMIN' ? '/admin' : '/');
+}
+
+// Semua nilai dipertahankan bila ada kesalahan — tidak ada yang dikosongkan.
+let fullName = '';
+let email = '';
+let error: string | null = null;
+const fieldError: Record<string, string> = {};
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  fullName = String(form.get('fullName') ?? '').trim();
+  email = String(form.get('email') ?? '').trim();
+  const password = String(form.get('password') ?? '');
+  const confirm = String(form.get('confirm') ?? '');
+
+  if (!fullName) fieldError.fullName = 'Nama lengkap wajib diisi.';
+  else if (fullName.length < 2) fieldError.fullName = 'Nama lengkap minimal 2 karakter.';
+
+  if (!email) fieldError.email = 'Email wajib diisi.';
+  else if (!isValidEmail(email)) fieldError.email = 'Email belum berupa alamat yang benar.';
+
+  if (!password) {
+    fieldError.password = 'Kata sandi wajib diisi.';
+  } else {
+    const kurang = passwordProblems(password);
+    if (kurang.length) fieldError.password = `Kata sandi kurang: ${kurang.join(', ').toLowerCase()}.`;
+  }
+
+  if (!confirm) fieldError.confirm = 'Konfirmasi kata sandi wajib diisi.';
+  else if (confirm !== password) fieldError.confirm = 'Konfirmasi kata sandi belum cocok.';
+
+  if (Object.keys(fieldError).length === 0) {
+    const supabase = supabaseServer(Astro.cookies);
+    const { data, error: authError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: fullName } },
+    });
+
+    if (authError) {
+      const pesan = authError.message.toLowerCase();
+      if (pesan.includes('already registered') || pesan.includes('already been registered')) {
+        fieldError.email = 'Email ini sudah terdaftar. Silakan masuk.';
+      } else if (pesan.includes('password')) {
+        fieldError.password = 'Kata sandi ditolak server. Gunakan kombinasi yang lebih kuat.';
+      } else {
+        error = 'Pendaftaran gagal saat ini. Coba beberapa saat lagi.';
+      }
+    } else if (data.user && data.user.identities && data.user.identities.length === 0) {
+      // Supabase menyamarkan email yang sudah dipakai demi keamanan.
+      fieldError.email = 'Email ini sudah terdaftar. Silakan masuk atau gunakan Lupa kata sandi.';
+    } else if (data.session && data.user) {
+      // Verifikasi email dimatikan di Supabase: akun langsung aktif.
+      await ensureProfile(data.user);
+      return Astro.redirect('/');
+    } else {
+      // Profil dibuat setelah email terverifikasi (lihat halaman /verifikasi),
+      // supaya tabel profiles hanya berisi akun yang benar-benar aktif.
+      return Astro.redirect(
+        `/verifikasi?email=${encodeURIComponent(email)}&nama=${encodeURIComponent(fullName)}&baru=1`,
+      );
+    }
+  }
+}
+---
+
+<MainLayout title="Daftar">
+  <section class="auth wrap">
+    <div class="auth-card">
+      <p class="annot">Akun</p>
+      <h1 class="auth-title">Daftar</h1>
+      <p class="auth-sub muted">Buat akun untuk memberi penilaian dan ulasan pada proyek.</p>
+
+      {error && <div class="alert alert-error">{error}</div>}
+
+      <form method="POST" data-validate>
+        <div class="field">
+          <label for="fullName">Nama lengkap</label>
+          <input
+            id="fullName"
+            name="fullName"
+            class="input"
+            value={fullName}
+            autocomplete="name"
+            data-check="required minlen:2"
+            data-label="Nama lengkap"
+          />
+          <p class="field-error" data-error-for="fullName">{fieldError.fullName}</p>
+        </div>
+
+        <div class="field">
+          <label for="email">Email</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            class="input"
+            value={email}
+            autocomplete="email"
+            data-check="required email"
+            data-label="Email"
+          />
+          <p class="field-error" data-error-for="email">{fieldError.email}</p>
+        </div>
+
+        <PasswordField
+          id="password"
+          name="password"
+          label="Kata sandi"
+          rules
+          error={fieldError.password}
+        />
+
+        <PasswordField
+          id="confirm"
+          name="confirm"
+          label="Konfirmasi kata sandi"
+          matchWith="password"
+          error={fieldError.confirm}
+        />
+
+        <button type="submit" class="btn auth-btn">Buat akun</button>
+      </form>
+
+      <p class="auth-alt">
+        Sudah punya akun? <a href="/masuk" class="link-u">Masuk di sini</a>
+      </p>
+    </div>
+  </section>
+
+  <FormGuard />
+</MainLayout>

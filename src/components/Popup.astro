@@ -1,0 +1,74 @@
+---
+interface Props {
+  title: string;
+  message: string;
+  /** Tampilkan pop-up begitu halaman dibuka. */
+  open?: boolean;
+  /** Kosongkan kotak OTP dengan nama ini ketika pop-up muncul. */
+  clearOtp?: string;
+  buttonLabel?: string;
+  /** Bila diisi, tombol menjadi tautan ke alamat ini. */
+  href?: string;
+}
+
+const {
+  title,
+  message,
+  open = false,
+  clearOtp,
+  buttonLabel = 'Mengerti',
+  href,
+} = Astro.props;
+---
+
+<div
+  class="modal"
+  role="alertdialog"
+  aria-modal="true"
+  aria-label={title}
+  data-popup
+  data-open={open ? '1' : '0'}
+  data-clear-otp={clearOtp}
+  hidden
+>
+  <div class="modal-box">
+    <h2 class="modal-title">{title}</h2>
+    <p class="modal-text">{message}</p>
+    {href ? (
+      <a href={href} class="btn btn-sm">{buttonLabel}</a>
+    ) : (
+      <button type="button" class="btn btn-sm" data-popup-close>{buttonLabel}</button>
+    )}
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-popup]').forEach((popup) => {
+    const tutup = () => popup.setAttribute('hidden', '');
+
+    popup.querySelector('[data-popup-close]')?.addEventListener('click', tutup);
+    popup.addEventListener('click', (e) => {
+      if (e.target === popup) tutup();
+    });
+
+    if (popup.dataset.open !== '1') return;
+
+    popup.removeAttribute('hidden');
+
+    // Kesalahan kode hanya mengosongkan kotak OTP — isian lain tetap utuh.
+    if (popup.dataset.clearOtp) {
+      document
+        .querySelector(`[data-otp="${popup.dataset.clearOtp}"]`)
+        ?.dispatchEvent(new CustomEvent('otp:reset'));
+    }
+
+    popup.querySelector<HTMLElement>('.btn')?.focus();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document
+      .querySelectorAll<HTMLElement>('[data-popup]:not([hidden])')
+      .forEach((p) => p.setAttribute('hidden', ''));
+  });
+</script>

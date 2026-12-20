@@ -1,0 +1,233 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+import ProjectCard from '../components/ProjectCard.astro';
+import { prisma } from '../lib/prisma';
+
+const isAdmin = Astro.locals.role === 'ADMIN';
+
+const featured = await prisma.project.findMany({
+  where: { isPublished: true },
+  include: { category: true, images: { orderBy: { sortOrder: 'asc' }, take: 6 } },
+  orderBy: { createdAt: 'desc' },
+  take: 3,
+});
+
+const [projectCount, categories] = await Promise.all([
+  prisma.project.count({ where: { isPublished: true } }),
+  prisma.category.findMany({ orderBy: { name: 'asc' }, take: 6 }),
+]);
+
+const services = [
+  {
+    code: 'S—01',
+    name: 'Arsitektur',
+    body: 'Rancangan bangunan dari studi tapak sampai gambar kerja, dengan perhatian pada iklim tropis dan orientasi ruang.',
+  },
+  {
+    code: 'S—02',
+    name: 'Desain Interior',
+    body: 'Penataan ruang dalam, pemilihan material, dan detail furnitur yang menyambung dengan bahasa arsitekturnya.',
+  },
+  {
+    code: 'S—03',
+    name: 'Konsultasi',
+    body: 'Pendampingan sejak gagasan awal: kebutuhan ruang, anggaran, sampai koordinasi pelaksanaan di lapangan.',
+  },
+];
+---
+
+<MainLayout title="Beranda">
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-grid" aria-hidden="true"></div>
+    <div class="wrap hero-inner">
+      <p class="annot hero-eyebrow">Denpasar · Bali · Sejak 2004</p>
+
+      <img src="/logo.webp" alt="Accent Bali Architecture" class="hero-logo" />
+
+      <div class="hero-foot">
+        <p class="lede">
+          Accent Bali merancang bangunan dengan perhatian pada detail, bagaimana cahaya
+          jatuh, bagaimana material menua, bagaimana sebuah ruang terasa saat ditinggali.
+        </p>
+
+        <div class="hero-actions">
+          <a href="/portfolio" class="btn">Lihat Proyek</a>
+          <a href="/contact" class="btn btn-ghost">Mulai konsultasi</a>
+        </div>
+      </div>
+
+      <dl class="hero-stats">
+        <div>
+          <dt class="annot">Pengalaman</dt>
+          <dd>20+ <span>tahun</span></dd>
+        </div>
+        <div>
+          <dt class="annot">Proyek terpublikasi</dt>
+          <dd>{projectCount} <span>karya</span></dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+
+  <!-- Portofolio -->
+  <section class="section wrap">
+    <div class="section-head">
+      <h2>Proyek</h2>
+      <a href="/portfolio" class="annot see-all">Semua proyek →</a>
+    </div>
+
+    {featured.length > 0 ? (
+      <div class="grid-3">
+        {featured.map((p, i) => <ProjectCard project={p} index={i} />)}
+      </div>
+    ) : (
+      <div class="empty">
+        <p>Belum ada proyek yang dipublikasikan.</p>
+        {isAdmin && <a href="/admin/proyek/baru" class="btn btn-sm">Tambah proyek pertama</a>}
+      </div>
+    )}
+  </section>
+
+  <!-- Ajakan -->
+  <section class="cta">
+    <div class="wrap cta-inner">
+      <h2 class="cta-title">Kami Akan Membuat Rumah Impian Anda</h2>
+      <p class="cta-body">
+        Ceritakan rencana Anda. Kami akan menghubungi Anda untuk membicarakan kebutuhan
+        ruang, anggaran, dan arah rancangannya.
+      </p>
+      <a href="/contact" class="btn btn-brass">Kontak Sekarang</a>
+    </div>
+  </section>
+</MainLayout>
+
+<style>
+  /* Hero */
+  .hero {
+    position: relative;
+    padding-block: clamp(4rem, 12vw, 9rem) clamp(3rem, 8vw, 6rem);
+    overflow: hidden;
+    background-image: linear-gradient(rgba(240, 237, 228, 0.61), rgb(240, 237, 228)), url('/background.jpeg');
+    background-size: cover;
+    background-position: center;
+  }
+
+  .hero-logo {
+    max-width: min(480px, 80vw);
+    height: auto;
+    margin-bottom: var(--sp-12);
+  }
+
+  /* Grid denah — elemen tanda tangan */
+  .hero-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(22, 21, 15, 0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(22, 21, 15, 0.055) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse 90% 70% at 30% 20%, black, transparent 75%);
+    pointer-events: none;
+  }
+
+  .hero-inner { position: relative; }
+
+  .hero-eyebrow { margin-bottom: var(--sp-8); }
+
+  .hero-title {
+    margin-bottom: var(--sp-12);
+    animation: rise 1s var(--ease) both;
+  }
+
+  .hero-title em {
+    font-style: italic;
+    color: var(--brass);
+  }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  .hero-foot {
+    display: grid;
+    grid-template-columns: 1.4fr auto;
+    gap: var(--sp-12);
+    align-items: end;
+    padding-bottom: var(--sp-12);
+    border-bottom: var(--hairline);
+  }
+
+  .hero-actions { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
+
+  .hero-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: var(--sp-8);
+    padding-top: var(--sp-8);
+  }
+
+  .hero-stats dt { margin-bottom: var(--sp-2); }
+
+  .hero-stats dd {
+    font-family: var(--font-display);
+    font-size: 2.4rem;
+    font-weight: 300;
+    line-height: 1;
+  }
+
+  .hero-stats dd span {
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    opacity: 0.55;
+  }
+
+  @media (max-width: 780px) {
+    .hero-foot { grid-template-columns: 1fr; align-items: start; }
+  }
+
+  /* Layanan */
+  .services {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: var(--sp-8);
+  }
+
+  .service {
+    padding-top: var(--sp-6);
+    border-top: 2px solid var(--ink);
+  }
+
+  .service h3 { margin: var(--sp-3) 0 var(--sp-4); }
+
+  .service-body { font-size: 0.94rem; opacity: 0.7; line-height: 1.7; }
+
+  /* Grid proyek */
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: var(--sp-8) var(--sp-6);
+  }
+
+  .see-all {
+    color: var(--ink);
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.3s var(--ease);
+  }
+
+  .see-all:hover { border-bottom-color: var(--brass); }
+
+  /* CTA */
+  .cta {
+    background: var(--moss);
+    color: var(--paper);
+    padding-block: clamp(4rem, 10vw, 7rem);
+  }
+
+  .cta-inner { max-width: 46rem; }
+  .cta-eyebrow { color: var(--brass-light); margin-bottom: var(--sp-6); }
+  .cta-title { margin-bottom: var(--sp-4); }
+  .cta-body { opacity: 0.8; margin-bottom: var(--sp-8); max-width: 46ch; }
+</style>

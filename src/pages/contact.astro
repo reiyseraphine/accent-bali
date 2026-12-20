@@ -1,0 +1,247 @@
+---
+import MainLayout from '../layouts/MainLayout.astro';
+const { userId, fullName, email, role } = Astro.locals;
+---
+
+<MainLayout
+  title="Kontak"
+  description="Hubungi Accent Bali Architecture untuk konsultasi proyek arsitektur dan interior di Bali."
+>
+  <section class="section wrap">
+    <div class="head">
+      <p class="annot">Hubungi kami</p>
+      <h1 class="head-title">Mulai percakapan</h1>
+      <p class="lede">
+        Ceritakan rencana Anda lewat formulir di bawah, atau hubungi kami langsung.
+        Kami biasanya membalas dalam 1–2 hari kerja.
+      </p>
+    </div>
+
+    <div class="cols">
+      <!-- Formulir -->
+      <div>
+        {!userId ? (
+          <div class="alert alert-info">
+            <a href="/masuk?next=/contact" class="link-u">Masuk</a> atau
+            <a href="/daftar" class="link-u">daftar</a> untuk mengirim pesan lewat formulir ini.
+            Anda juga bisa langsung menghubungi kami di
+            <a href="tel:+62816576303" class="link-u">(+62) 816 576303</a> atau
+            <a href="mailto:info@accentbali.com" class="link-u">info@accentbali.com</a>.
+          </div>
+        ) : role === 'ADMIN' ? (
+          <div class="alert alert-info">
+            Administrator tidak mengirim pesan melalui formulir ini. Pesan masuk dapat dibaca di
+            <a href="/admin/pesan" class="link-u"> dashboard</a>.
+          </div>
+        ) : (
+          <form id="contactForm">
+            <div class="two">
+              <div class="field">
+                <label for="name">Nama lengkap</label>
+                <input id="name" name="name" class="input" value={fullName ?? ''} />
+                <p class="field-error" data-error-for="name"></p>
+              </div>
+              <div class="field">
+                <label for="email">Email</label>
+                <input id="email" name="email" type="email" class="input" value={email ?? ''} />
+                <p class="field-error" data-error-for="email"></p>
+              </div>
+            </div>
+
+            <div class="two">
+              <div class="field">
+                <label for="phone">Telepon / WhatsApp</label>
+                <input id="phone" name="phone" class="input" placeholder="08xxxxxxxxxx" />
+                <p class="hint">Wajib diisi agar kami dapat menghubungi Anda lewat WhatsApp.</p>
+                <p class="field-error" data-error-for="phone"></p>
+              </div>
+              <div class="field">
+                <label for="subject">Subjek</label>
+                <input id="subject" name="subject" class="input" placeholder="Konsultasi rumah tinggal" />
+                <p class="field-error" data-error-for="subject"></p>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="message">Pesan</label>
+              <textarea
+                id="message"
+                name="message"
+                class="textarea"
+                placeholder="Ceritakan lokasi lahan, kebutuhan ruang, dan target waktu Anda."
+              ></textarea>
+              <p class="field-error" data-error-for="message"></p>
+            </div>
+
+            <div id="formMsg"></div>
+            <button type="submit" class="btn">Kirim pesan</button>
+            <p class="hint">
+              Pesan yang sudah terkirim dapat Anda lihat di
+              <a href="/aktivitas?tab=pesan" class="link-u">Aktivitas saya</a>.
+            </p>
+          </form>
+        )}
+      </div>
+
+      <!-- Informasi -->
+      <aside class="info">
+        <div class="info-block">
+          <p class="annot info-label">Studio</p>
+          <address>Jl. Fujiyama III No.36<br />Denpasar, Bali<br />Indonesia</address>
+        </div>
+
+        <div class="info-block">
+          <p class="annot info-label">Telepon / WhatsApp</p>
+          <a href="tel:+62816576303" class="link-u">(+62) 816 576303</a>
+        </div>
+
+        <div class="info-block">
+          <p class="annot info-label">Surel</p>
+          <a href="mailto:info@accentbali.com" class="link-u">info@accentbali.com</a>
+        </div>
+
+        <div class="info-block">
+          <p class="annot info-label">Instagram</p>
+          <a href="https://instagram.com/accentbali" target="_blank" rel="noopener" class="link-u">@accentbali</a>
+        </div>
+
+        <div class="info-block">
+          <p class="annot info-label">Jam kerja</p>
+          <p>Senin – Jumat<br />09.00 – 17.00 WITA</p>
+        </div>
+
+        <div class="info-block">
+          <p class="annot info-label">Lokasi</p>
+          <div class="map-wrap">
+            <iframe
+              title="Peta lokasi studio Accent Bali Architecture"
+              src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3944.4689281689652!2d115.19591517507305!3d-8.646871891400018!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2dd23f5a550619b7%3A0xce9a7916da4fa8c8!2sAccent%20Bali%20Architect!5e0!3m2!1sen!2sid!4v1788113899637!5m2!1sen!2sid"
+              width="600"
+              height="450"
+              style="border:0;"
+              allowfullscreen=""
+              loading="lazy"
+              referrerpolicy="strict-origin-when-cross-origin"
+            ></iframe>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <script>
+    const form = document.getElementById('contactForm') as HTMLFormElement | null;
+
+    if (form) {
+      form.setAttribute('novalidate', '');
+
+      const tulis = (nama: string, pesan: string) => {
+        const wadah = document.querySelector<HTMLElement>(`[data-error-for="${nama}"]`);
+        if (wadah) wadah.textContent = pesan;
+        document.getElementById(nama)?.classList.toggle('invalid', !!pesan);
+      };
+
+      const isian = ['name', 'email', 'phone', 'subject', 'message'];
+
+      isian.forEach((nama) => {
+        document.getElementById(nama)?.addEventListener('input', () => tulis(nama, ''));
+      });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const fd = new FormData(form);
+        const nilai = (k: string) => String(fd.get(k) ?? '').trim();
+
+        // Tombol kirim tetap aktif; kesalahan ditampilkan di bawah isiannya.
+        const salah: Record<string, string> = {};
+        if (!nilai('name')) salah.name = 'Nama lengkap wajib diisi.';
+        else if (nilai('name').length < 2) salah.name = 'Nama lengkap minimal 2 karakter.';
+
+        if (!nilai('email')) salah.email = 'Email wajib diisi.';
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(nilai('email')))
+          salah.email = 'Email belum berupa alamat yang benar.';
+
+        if (!nilai('phone')) salah.phone = 'Nomor telepon wajib diisi.';
+        else if (!/^[0-9+()\s-]{8,}$/.test(nilai('phone')))
+          salah.phone = 'Nomor telepon minimal 8 digit dan hanya berisi angka.';
+
+        if (!nilai('subject')) salah.subject = 'Subjek wajib diisi.';
+        else if (nilai('subject').length < 3) salah.subject = 'Subjek minimal 3 karakter.';
+
+        if (!nilai('message')) salah.message = 'Pesan wajib diisi.';
+        else if (nilai('message').length < 10) salah.message = 'Pesan minimal 10 karakter.';
+
+        isian.forEach((k) => tulis(k, salah[k] ?? ''));
+
+        const pertama = Object.keys(salah)[0];
+        if (pertama) {
+          const el = document.getElementById(pertama);
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el?.focus({ preventScroll: true });
+          return;
+        }
+
+        const msg = document.getElementById('formMsg')!;
+        const btn = form.querySelector('button[type=submit]') as HTMLButtonElement;
+        btn.disabled = true;
+        btn.textContent = 'Mengirim…';
+
+        const res = await fetch('/api/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: nilai('name'),
+            email: nilai('email'),
+            phone: nilai('phone'),
+            subject: nilai('subject'),
+            message: nilai('message'),
+          }),
+        });
+        const data = await res.json();
+
+        if (res.ok) {
+          form.innerHTML =
+            '<div class="alert alert-ok">Pesan terkirim. Kami akan menghubungi Anda dalam 1–2 hari kerja. ' +
+            'Riwayatnya bisa dilihat di <a href="/aktivitas?tab=pesan" class="link-u">Aktivitas saya</a>.</div>';
+        } else {
+          msg.innerHTML = `<div class="alert alert-error">${data.error}</div>`;
+          btn.disabled = false;
+          btn.textContent = 'Kirim pesan';
+        }
+      });
+    }
+  </script>
+
+  <style>
+    .head { max-width: 44rem; margin-bottom: var(--sp-16); }
+    .head-title { margin: var(--sp-4) 0 var(--sp-6); }
+
+    .cols {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr;
+      gap: var(--sp-16);
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .cols { grid-template-columns: 1fr; gap: var(--sp-12); }
+    }
+
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-6); }
+    @media (max-width: 560px) { .two { grid-template-columns: 1fr; gap: 0; } }
+
+    .info { padding-left: var(--sp-8); border-left: var(--hairline); }
+    @media (max-width: 860px) {
+      .info { padding-left: 0; border-left: 0; border-top: var(--hairline); padding-top: var(--sp-8); }
+    }
+
+    .info-block { margin-bottom: var(--sp-8); }
+    .info-label { margin-bottom: var(--sp-3); }
+    .info address { font-style: normal; line-height: 1.8; }
+
+    .map-wrap iframe { width: 100%; height: 260px; border: var(--hairline); }
+
+    .link-u { border-bottom: 1px solid currentColor; }
+  </style>
+</MainLayout>

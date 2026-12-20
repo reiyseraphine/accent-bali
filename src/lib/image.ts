@@ -9,9 +9,10 @@ export async function uploadOptimizedImage(
   file: File,
   folder = 'projects',
 ): Promise<string> {
-  const buffer = Buffer.from(await file.arrayBuffer());
+  // Sharp menerima Uint8Array langsung; tidak perlu Buffer milik Node.
+  const input = new Uint8Array(await file.arrayBuffer());
 
-  const optimized = await sharp(buffer)
+  const optimized = await sharp(input)
     .rotate() // hormati orientasi EXIF
     .resize({ width: 1800, height: 1800, fit: 'inside', withoutEnlargement: true })
     .webp({ quality: 82 })

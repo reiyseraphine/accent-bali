@@ -10,10 +10,9 @@ interface Props {
     category: { name: string };
     images?: { url: string }[];
   };
-  index?: number;
 }
 
-const { project, index = 0 } = Astro.props;
+const { project } = Astro.props;
 
 // Sampul selalu tampil lebih dulu, disusul gambar lain sesuai urutan galeri.
 const galeri = (project.images ?? []).map((i) => i.url);

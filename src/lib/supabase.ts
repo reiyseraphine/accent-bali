@@ -5,14 +5,17 @@ import type { AstroCookies } from 'astro';
 const URL = import.meta.env.PUBLIC_SUPABASE_URL;
 const ANON = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
 
+// Tipe parameter cookie ditulis eksplisit: @supabase/ssr 0.5.2 merujuk berkas tipe yang sudah tidak ada
+// di @supabase/supabase-js versi terpasang, sehingga TypeScript tidak bisa menebaknya sendiri.
+
 /** Client untuk request Astro (baca/tulis session lewat cookie). */
 export function supabaseServer(cookies: AstroCookies) {
   return createServerClient(URL, ANON, {
     cookies: {
-      get: (key) => cookies.get(key)?.value,
-      set: (key, value, options: CookieOptions) =>
+      get: (key: string) => cookies.get(key)?.value,
+      set: (key: string, value: string, options: CookieOptions) =>
         cookies.set(key, value, { ...options, path: '/' }),
-      remove: (key, options: CookieOptions) =>
+      remove: (key: string, options: CookieOptions) =>
         cookies.delete(key, { ...options, path: '/' }),
     },
   });
@@ -22,18 +25,18 @@ export function supabaseServer(cookies: AstroCookies) {
 export function supabaseFromRequest(request: Request, resHeaders: Headers) {
   return createServerClient(URL, ANON, {
     cookies: {
-      get: (key) => {
+      get: (key: string) => {
         const cookie = request.headers.get('cookie') ?? '';
         const match = cookie.match(new RegExp(`(?:^|; )${key}=([^;]*)`));
         return match ? decodeURIComponent(match[1]) : undefined;
       },
-      set: (key, value, options: CookieOptions) => {
+      set: (key: string, value: string, options: CookieOptions) => {
         resHeaders.append(
           'set-cookie',
           `${key}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${options.maxAge ?? 60 * 60 * 24 * 7}`,
         );
       },
-      remove: (key) => {
+      remove: (key: string) => {
         resHeaders.append('set-cookie', `${key}=; Path=/; Max-Age=0`);
       },
     },

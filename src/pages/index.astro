@@ -12,28 +12,7 @@ const featured = await prisma.project.findMany({
   take: 3,
 });
 
-const [projectCount, categories] = await Promise.all([
-  prisma.project.count({ where: { isPublished: true } }),
-  prisma.category.findMany({ orderBy: { name: 'asc' }, take: 6 }),
-]);
-
-const services = [
-  {
-    code: 'S—01',
-    name: 'Arsitektur',
-    body: 'Rancangan bangunan dari studi tapak sampai gambar kerja, dengan perhatian pada iklim tropis dan orientasi ruang.',
-  },
-  {
-    code: 'S—02',
-    name: 'Desain Interior',
-    body: 'Penataan ruang dalam, pemilihan material, dan detail furnitur yang menyambung dengan bahasa arsitekturnya.',
-  },
-  {
-    code: 'S—03',
-    name: 'Konsultasi',
-    body: 'Pendampingan sejak gagasan awal: kebutuhan ruang, anggaran, sampai koordinasi pelaksanaan di lapangan.',
-  },
-];
+const projectCount = await prisma.project.count({ where: { isPublished: true } });
 ---
 
 <MainLayout title="Beranda">
@@ -80,7 +59,7 @@ const services = [
 
     {featured.length > 0 ? (
       <div class="grid-3">
-        {featured.map((p, i) => <ProjectCard project={p} index={i} />)}
+        {featured.map((p) => <ProjectCard project={p} />)}
       </div>
     ) : (
       <div class="empty">
@@ -187,22 +166,6 @@ const services = [
   @media (max-width: 780px) {
     .hero-foot { grid-template-columns: 1fr; align-items: start; }
   }
-
-  /* Layanan */
-  .services {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-    gap: var(--sp-8);
-  }
-
-  .service {
-    padding-top: var(--sp-6);
-    border-top: 2px solid var(--ink);
-  }
-
-  .service h3 { margin: var(--sp-3) 0 var(--sp-4); }
-
-  .service-body { font-size: 0.94rem; opacity: 0.7; line-height: 1.7; }
 
   /* Grid proyek */
   .grid-3 {

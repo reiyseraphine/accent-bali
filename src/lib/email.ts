@@ -1,6 +1,15 @@
 import { Resend } from 'resend';
 
-const resend = new Resend(import.meta.env.RESEND_API_KEY);
+// Dibuat saat pertama kali dibutuhkan, bukan saat modul dimuat: tanpa RESEND_API_KEY hanya
+// pengiriman email yang gagal (dan sudah ditangani pemanggil), bukan seluruh API.
+let resend: Resend | null = null;
+
+function resendClient(): Resend {
+  const apiKey = import.meta.env.RESEND_API_KEY;
+  if (!apiKey) throw new Error('RESEND_API_KEY belum diisi di .env.');
+  resend ??= new Resend(apiKey);
+  return resend;
+}
 
 type ContactPayload = {
   name: string;
@@ -24,7 +33,7 @@ export async function sendContactNotification(data: ContactPayload) {
       <p style="margin-top:16px;white-space:pre-wrap">${escapeHtml(data.message)}</p>
     </div>`;
 
-  return resend.emails.send({
+  return resendClient().emails.send({
     from: import.meta.env.CONTACT_FROM_EMAIL,
     to: import.meta.env.CONTACT_TO_EMAIL,
     replyTo: data.email,

@@ -57,5 +57,5 @@ sufficient. **But**: if it passes in isolation, diagnose *why* before filing it 
 ## What no gate here can catch
 Anything that needs Supabase or Resend at runtime: sign-up and OTP email, password reset, image upload
 to Storage, contact notification email. Agents list these as owner checks in the item's evidence; they
-are never reported as verified. Note `typecheck` currently has pre-existing errors in
-`src/lib/image.ts` and `src/lib/supabase.ts` — a red typecheck is only a regression if it adds errors.
+are never reported as verified. `typecheck` and `astro check` were brought to 0 errors on 2026-12-21;
+any new error is a regression.

@@ -78,7 +78,7 @@ const buildUrl = (patch: Record<string, string>) => {
     {projects.length > 0 ? (
       <>
         <div class="grid-3">
-          {projects.map((p, i) => <ProjectCard project={p} index={(page - 1) * perPage + i} />)}
+          {projects.map((p) => <ProjectCard project={p} />)}
         </div>
 
         {totalPages > 1 && (

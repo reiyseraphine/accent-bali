@@ -5,7 +5,7 @@
 #   npm run test:unit     hanya unit test (tanpa Docker)
 #
 # End-to-end memakai database TERPISAH (accent_bali_test; datanya diberi penanda unik per putaran),
-# folder gambar sementara, dan website di port 4399 — data pengembangan Anda tidak disentuh.
+# bucket MinIO terpisah (accent-bali-test), dan website di port 4399 — data pengembangan tidak disentuh.
 # Email TIDAK dikirim ke Resend: fungsi pengirim tetap terpanggil, tetapi isinya ditulis ke folder
 # sementara (MAIL_OUTBOX_DIR) supaya pengujian bisa membaca kode OTP. Pengiriman email sendiri
 # tidak diuji.
@@ -39,10 +39,17 @@ PG_PORT=$(env_value POSTGRES_PORT 5433)
 
 # Catat layanan yang sudah berjalan, supaya yang dinyalakan oleh tes saja yang dimatikan lagi.
 was_running=$(docker compose ps -q --status running postgres 2>/dev/null || true)
-docker compose up -d postgres >/dev/null 2>&1
+docker compose up -d postgres minio >/dev/null 2>&1
 for _ in $(seq 1 60); do
   status=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)" 2>/dev/null || echo starting)
   [[ "$status" == "healthy" ]] && break
+  sleep 1
+done
+# MinIO (Bitnami) menyala dua kali saat pertama dibuat; tunggu yang kedua (lihat dev.sh).
+MINIO_HOST_PORT=$(env_value MINIO_PORT 9000)
+for _ in $(seq 1 90); do
+  docker compose logs minio 2>/dev/null | grep -q '\*\* Starting MinIO \*\*' \
+    && curl -fs -o /dev/null "http://127.0.0.1:${MINIO_HOST_PORT}/minio/health/live" && break
   sleep 1
 done
 
@@ -55,10 +62,11 @@ export DATABASE_URL="postgresql://${PG_USER}:${PG_PASS}@localhost:${PG_PORT}/${T
 # penanda unik (RUN_ID) pada semua datanya, jadi sisa putaran sebelumnya tidak mengganggu.
 node_modules/.bin/prisma db push --skip-generate >/dev/null
 
-UPLOAD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/accent-bali-test-uploads.XXXXXX")
 MAIL_OUTBOX_DIR=$(mktemp -d "${TMPDIR:-/tmp}/accent-bali-test-outbox.XXXXXX")
 LOG=$(mktemp "${TMPDIR:-/tmp}/accent-bali-test-server.XXXXXX")
-export UPLOAD_DIR RUN_ID MAIL_OUTBOX_DIR
+export RUN_ID MAIL_OUTBOX_DIR
+# Gambar uji masuk bucket terpisah (dibuat otomatis), bukan bucket pengembangan.
+export MINIO_BUCKET="accent-bali-test"
 # Nilai di sini mengalahkan .env: kunci Resend dikosongkan, jadi email uji tidak mungkin terkirim.
 export RESEND_API_KEY="" MAIL_FROM="Accent Bali Uji <no-reply@example.test>"
 export BASE_URL="http://127.0.0.1:${TEST_PORT}"
@@ -69,7 +77,7 @@ cleanup() {
     kill -TERM -- "-$SERVER_PID" 2>/dev/null || kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -rf "$UPLOAD_DIR" "$MAIL_OUTBOX_DIR"
+  rm -rf "$MAIL_OUTBOX_DIR"
   if [[ -z "$was_running" ]]; then
     docker compose stop >/dev/null 2>&1 || true
   fi

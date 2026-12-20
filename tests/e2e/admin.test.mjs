@@ -1,8 +1,6 @@
 // Dashboard admin: hak akses, kategori, proyek, gambar, pengguna, dan penanganan data tidak valid.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import path from 'node:path';
 import {
   Client, E2E, MISSING_UUID, NOT_A_UUID, PNG, RUN, imageForm, newUser, prisma, seedProject,
 } from '../helpers.mjs';
@@ -10,7 +8,8 @@ import {
 const skip = !E2E && 'jalankan lewat npm test';
 after(() => prisma?.$disconnect());
 
-const uploadPath = (url) => path.join(process.env.UPLOAD_DIR ?? '', url.replace(/^\/uploads\//, ''));
+/** True bila gambar di alamat /uploads/... benar-benar tersimpan (disajikan dari MinIO). */
+const stored = async (url) => (await fetch(process.env.BASE_URL + url)).status === 200;
 
 describe('hak akses admin', { skip }, () => {
   it('tamu 401 dan pengguna biasa 403 di semua endpoint admin', async () => {
@@ -177,7 +176,7 @@ describe('dashboard admin', { skip }, () => {
       });
       assert.equal(up.status, 201);
       const [a, b] = up.data.created;
-      assert.ok(existsSync(uploadPath(a.url)));
+      assert.ok(await stored(a.url));
       assert.equal((await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).coverUrl, a.url);
 
       const served = await fetch(process.env.BASE_URL + a.url);
@@ -189,7 +188,7 @@ describe('dashboard admin', { skip }, () => {
       assert.equal((await prisma.projectImage.findUniqueOrThrow({ where: { id: b.id } })).sortOrder, 0);
 
       assert.equal((await admin.delete(`/api/images/${b.id}`)).status, 200);
-      assert.ok(!existsSync(uploadPath(b.url)));
+      assert.ok(!(await stored(b.url)), 'berkas ikut terhapus dari MinIO');
       assert.equal((await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).coverUrl, a.url, 'sampul pindah ke gambar berikutnya');
     });
 

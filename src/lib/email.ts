@@ -32,10 +32,15 @@ export async function sendContactNotification(data: ContactPayload) {
       <p style="margin-top:16px;white-space:pre-wrap">${escapeHtml(data.message)}</p>
     </div>`;
 
-  await sendMail({
-    to: admins.map((a) => a.email),
-    replyTo: data.email,
-    subject: `[Accent Bali] ${data.subject}`,
-    html,
-  });
+  // Satu email per admin: alamat yang ditolak (mis. akun contoh @example.test) tidak
+  // menggagalkan notifikasi untuk admin lain.
+  const results = await Promise.allSettled(
+    admins.map((a) =>
+      sendMail({ to: a.email, replyTo: data.email, subject: `[Accent Bali] ${data.subject}`, html }),
+    ),
+  );
+  const failed = results.filter((r) => r.status === 'rejected').length;
+  if (failed === admins.length) {
+    throw new Error(`Notifikasi gagal dikirim ke semua administrator (${failed}).`);
+  }
 }

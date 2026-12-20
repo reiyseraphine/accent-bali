@@ -142,19 +142,35 @@ Pastikan Docker Desktop sudah berjalan, lalu:
 ./dev.sh
 ```
 
-Pada kali pertama, perintah ini:
-1. membuat berkas konfigurasi `.env` dari `.env.example` (semua nilainya sudah siap pakai),
-2. memasang dependencies (`npm install`, ±2–3 menit; beberapa `warn` itu wajar),
-3. menyalakan container Docker **PostgreSQL** (database),
-4. membaca `prisma/schema.prisma` dan membuat seluruh tabel
-   (muncul `Your database is now in sync with your Prisma schema.`),
-5. menjalankan website di **http://localhost:4321**.
+Setiap kali dijalankan, perintah ini:
+1. membuat berkas konfigurasi `.env` dari `.env.example` bila belum ada,
+2. memasang dependencies (`npm install`) bila belum ada (±2–3 menit pertama kali),
+3. menyalakan dua container Docker yang **baru**: **PostgreSQL** (database) dan **MinIO**
+   (penyimpanan gambar),
+4. membuat seluruh tabel dari `prisma/schema.prisma`,
+5. mengisi **data awal** (seeder `scripts/seed.mjs`) dari folder `temp/`: kategori, proyek,
+   akun contoh, ulasan, dan pesan — ditambah **gambar sementara** untuk setiap proyek di MinIO,
+6. menjalankan website di **http://localhost:4321**.
 
-Tekan **`Ctrl + C`** untuk mematikan **website dan database sekaligus**. Data di database
-dan gambar yang diunggah tetap tersimpan dan muncul lagi saat `./dev.sh` dijalankan berikutnya.
+Tekan **`Ctrl + C`** untuk mematikan **website, database, dan MinIO sekaligus**.
 
-> Database sengaja dibiarkan **kosong** — tidak ada kategori, proyek, atau akun bawaan.
-> Semua isi website adalah data yang Anda masukkan sendiri lewat dashboard admin.
+> **Data selalu mulai dari awal.** Setiap `./dev.sh` dinyalakan, database dan MinIO dibuat baru
+> lalu diisi seeder dari folder `temp/`. Setiap kali dimatikan (`Ctrl + C`), seluruh isinya
+> **dihapus** — akun, proyek, ulasan, pesan, dan gambar yang Anda buat selama website berjalan
+> tidak dibawa ke sesi berikutnya.
+
+Akun dari seeder (hanya untuk lokal):
+
+| Akun | Email | Kata sandi |
+|---|---|---|
+| Administrator | `admin@example.test` | `Admin12345` |
+| Pengguna contoh | `anonim1@example.test` … `anonim100@example.test` | `Pengguna123` |
+
+> Alamat `@example.test` tidak bisa menerima email sungguhan. Untuk mencoba kode verifikasi,
+> daftar dengan email Anda sendiri (lihat Langkah 2.3).
+
+Konsol MinIO (melihat berkas gambar yang tersimpan): **http://localhost:9001**, login `accent` /
+`accent_dev_minio` (nilai bawaan di `.env.example`).
 
 ---
 
@@ -182,7 +198,8 @@ Kode verifikasi dan notifikasi pesan kontak dikirim lewat [Resend](https://resen
 
 ### Langkah 2.4 — Buat akun administrator
 
-Ini langkah terakhir dan penting — tanpa ini Anda tidak bisa masuk ke dashboard.
+Seeder sudah membuat administrator `admin@example.test` / `Admin12345` — cukup masuk dengan akun
+itu. Bila ingin memakai akun Anda sendiri sebagai administrator:
 
 1. Di website, buka **Daftar** → isi nama, email, kata sandi → **Buat akun**.
 2. Buka kotak masuk email Anda, buka email **Kode verifikasi Accent Bali**, salin 6 digit kodenya,
@@ -194,6 +211,8 @@ Ini langkah terakhir dan penting — tanpa ini Anda tidak bisa masuk ke dashboar
    ```
 
 4. Muat ulang halaman website — menu admin langsung muncul.
+
+Karena data dihapus setiap kali `./dev.sh` dimatikan, langkah 1–3 perlu diulang setiap sesi.
 
 Administrator yang masuk **langsung diarahkan ke dashboard** di
 **http://localhost:4321/admin**, bukan ke halaman depan.
@@ -216,14 +235,13 @@ Selesai bekerja: tekan `Ctrl + C`.
 
 | Perintah | Kegunaan |
 |---|---|
-| `./dev.sh` | Nyalakan database + website; `Ctrl + C` mematikan semuanya |
-| `./dev.sh db` | Hanya nyalakan database (tetap berjalan di latar belakang) |
+| `./dev.sh` | Database + MinIO baru, seeder, website; `Ctrl + C` mematikan dan **menghapus** semuanya |
+| `./dev.sh db` | Sama seperti `./dev.sh` tetapi tanpa website; layanan tetap berjalan di latar belakang |
 | `./dev.sh admin EMAIL` | Jadikan akun EMAIL sebagai administrator |
 | `./dev.sh status` | Cek container yang berjalan |
-| `./dev.sh logs` | Log database |
+| `./dev.sh logs` | Log database (`./dev.sh logs minio` untuk MinIO) |
 | `./dev.sh psql` | Buka konsol SQL |
-| `./dev.sh down` | Matikan container (data tetap tersimpan) |
-| `./dev.sh reset` | **Hapus semua data dan gambar**, lalu mulai dari database kosong |
+| `./dev.sh down` | Matikan container dan **hapus** isi database & MinIO |
 | `npm run dev` | Jalankan website saja (container harus sudah menyala: `./dev.sh db`) |
 | `npm test` | Jalankan seluruh pengujian otomatis (butuh Docker berjalan) |
 | `npm run build` | Build untuk produksi |
@@ -239,7 +257,7 @@ Sangat disarankan agar pekerjaan Anda tidak hilang dan progresnya terlacak.
 git add . && git commit -m "Menambahkan fitur moderasi ulasan"
 ```
 
-Berkas `.env` dan folder `uploads/` (gambar yang diunggah) **tidak ikut tersimpan** karena sudah
+Berkas `.env` dan folder `temp/` (data sumber seeder) **tidak ikut tersimpan** karena sudah
 tercantum di `.gitignore`.
 
 ---
@@ -278,17 +296,19 @@ Ada website lain (atau `./dev.sh` lain) yang masih berjalan. Tutup dulu, atau ja
 Kode berlaku 1 jam dan hangus setelah 5 kali salah. Kode lama juga tidak berlaku lagi setelah Anda
 meminta kode baru — selalu pakai email yang paling baru.
 
-**`./dev.sh` gagal dengan pesan tentang kolom `password_hash`**
-Database Anda masih berisi data dari versi lama. Jalankan `./dev.sh reset` (menghapus semua data
-lokal) lalu `./dev.sh`.
+**`seed: GAGAL` saat `./dev.sh` dinyalakan**
+Biasanya MinIO belum siap atau port 9000 dipakai program lain. Matikan dengan `Ctrl + C` lalu
+jalankan `./dev.sh` lagi. Bila port bentrok, ganti `MINIO_PORT` (dan `MINIO_CONSOLE_PORT` untuk
+9001) di `.env`.
 
 **`Terlalu banyak percobaan masuk yang gagal`**
 Kata sandi salah 5 kali dalam 15 menit membuat email itu dikunci 15 menit — kata sandi yang benar
 pun ditolak sampai waktunya habis. Tunggu, atau pakai **Lupa kata sandi**: setelah kata sandi
 baru disimpan, kuncinya langsung terbuka. Menyalakan ulang `./dev.sh` juga menghapus semua kunci.
 
-**Gambar gagal diunggah**
-Pastikan folder project bisa ditulisi. Gambar disimpan di folder `uploads/` di dalam project.
+**Gambar gagal diunggah atau tidak tampil**
+Gambar disimpan di MinIO. Periksa MinIO berjalan dengan `./dev.sh status` dan lihat isinya di
+konsol http://localhost:9001.
 
 **Halaman error setelah mengubah `schema.prisma` (mis. `Argument id is missing` atau `Unknown argument`)**
 Website yang sedang berjalan masih memakai Prisma Client versi lama — Prisma Client hanya dibaca

@@ -15,10 +15,9 @@ Pastikan Docker Desktop berjalan dan `RESEND_API_KEY` sudah diisi di `.env`
 ./dev.sh
 ```
 
-Perintah ini memasang dependencies, menyalakan database, menyamakan struktur tabel, dan
-menjalankan website. Struktur database berubah beberapa kali (kolom `luas` dan `description`
-dihapus, kolom pembekuan akun ditambah, tabel sesi dan kode OTP ditambah) — semuanya disamakan
-otomatis oleh `./dev.sh`.
+Perintah ini memasang dependencies, menyalakan database dan MinIO yang baru, membuat tabel,
+mengisi data awal dari folder `temp/`, lalu menjalankan website. `Ctrl + C` mematikan semuanya dan
+menghapus isinya — sesi berikutnya mulai lagi dari data seeder.
 
 ---
 
@@ -26,7 +25,7 @@ otomatis oleh `./dev.sh`.
 
 **1. Hapus semua data awal**
 `prisma/seed.ts` dihapus, begitu pula script `npm run db:seed` dan paket `tsx`.
-Database mulai kosong — tidak ada kategori, proyek, maupun akun bawaan.
+(Diganti pada Revisi Desember 2026: seeder baru `scripts/seed.mjs` mengisi data dari `temp/`.)
 
 **2. Perbaiki penambahan user & verifikasi**
 - Penyebab "hanya bisa 1 user": di `daftar.astro` ada blok `else if (data.user)`
@@ -146,7 +145,8 @@ yang tampil di kartu daftar sekaligus di halaman detail.
 
 **1. Database pindah ke Docker di laptop**
 PostgreSQL 16 berjalan di container Docker (`docker-compose.yml`) dan dinyalakan bersama website
-oleh `./dev.sh`. `Ctrl + C` mematikan keduanya; datanya tetap tersimpan.
+oleh `./dev.sh`. Setiap kali dinyalakan, database dibuat baru dan diisi seeder; setiap kali
+dimatikan (`Ctrl + C`), isinya dihapus.
 
 **2. Login, sesi, dan kode OTP dibuat sendiri**
 Tidak lagi memakai layanan login dari luar. Akun, sesi, dan kode OTP disimpan di database sendiri
@@ -162,16 +162,23 @@ Tidak lagi memakai layanan login dari luar. Akun, sesi, dan kode OTP disimpan di
 Kode OTP dikirim ke email akun itu sendiri; notifikasi pesan kontak dikirim ke email terdaftar
 setiap administrator, dan tombol balas langsung tertuju ke pengirim. Kunci API hanya di `.env`.
 
-**4. Gambar disimpan di folder `uploads/`**
-Unggahan diubah ke WebP oleh Sharp, disimpan di disk, dan disajikan di `/uploads/...`.
+**4. Gambar disimpan di MinIO**
+Unggahan diubah ke WebP oleh Sharp, disimpan di MinIO (penyimpanan S3 di Docker, dinyalakan dan
+dihapus bersama database oleh `./dev.sh`), dan disajikan website di `/uploads/...`. Konsol MinIO:
+http://localhost:9001.
 
 **5. Kunci sementara setelah salah kata sandi berulang kali**
 5 kali salah dalam 15 menit untuk satu email → email itu tidak bisa dipakai masuk selama
 15 menit, walaupun kata sandinya benar (`src/lib/login-throttle.ts`). Email yang tidak terdaftar
 diperlakukan sama, dan atur ulang kata sandi lewat email langsung membuka kuncinya.
 
-**6. Administrator pertama**
-Daftar seperti biasa di website, lalu jalankan `./dev.sh admin EMAIL`.
+**6. Data awal (seeder) dan administrator**
+`scripts/seed.mjs` mengisi kategori, proyek, akun contoh, ulasan, dan pesan dari folder `temp/`.
+Email diubah ke domain `example.test` dan pengirim yang bukan akun contoh diganti identitas fiktif,
+sehingga tidak ada data pribadi asli. Gambar proyek lama tidak tersedia, jadi setiap proyek diberi
+3 gambar sementara di MinIO sampai gambar asli tersedia. Akun siap pakai: administrator
+`admin@example.test` / `Admin12345`, pengguna `anonim1@example.test` dst. / `Pengguna123`.
+Akun lain bisa dijadikan administrator dengan `./dev.sh admin EMAIL`.
 
 **7. Halaman kategori**
 `/admin/kategori` — daftar kategori beserta jumlah proyeknya, tambah kategori, dan hapus kategori
@@ -195,7 +202,7 @@ npm test
 ```
 
 90 pengujian otomatis lulus (unit + end-to-end terhadap website sungguhan, dengan database uji
-terpisah). Rinciannya ada di bagian **Pengujian** di [README.md](./README.md). Selain itu:
+dan bucket MinIO terpisah). Rinciannya ada di bagian **Pengujian** di [README.md](./README.md). Selain itu:
 - `npm run build` dan pemeriksaan tipe TypeScript bersih tanpa error.
 - Pengiriman email ke kotak masuk sungguhan tidak diuji otomatis (keputusan pemilik): fungsi
   pengirimnya terpanggil, tetapi saat pengujian isinya ditulis ke folder sementara. Coba langsung

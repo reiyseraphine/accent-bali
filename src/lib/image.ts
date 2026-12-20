@@ -1,19 +1,19 @@
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import sharp from 'sharp';
+import { createStorage } from './storage';
 
 /**
- * Gambar disimpan di disk lokal (folder UPLOAD_DIR, bawaan ./uploads) dan disajikan oleh
- * src/pages/uploads/[...path].ts di alamat /uploads/<folder>/<id>.webp.
+ * Gambar proyek disimpan di MinIO (lihat src/lib/storage.ts) dengan kunci
+ * `<folder>/<uuid>.webp`, dan disajikan oleh src/pages/uploads/[...path].ts di alamat
+ * /uploads/<folder>/<uuid>.webp — jadi browser tidak pernah berbicara langsung dengan MinIO.
  */
-const UPLOAD_ROOT = path.resolve(import.meta.env.UPLOAD_DIR || 'uploads');
+const storage = createStorage(import.meta.env);
 const PUBLIC_PREFIX = '/uploads/';
 
 // Hanya bentuk nama berkas yang dibuat sistem sendiri yang diterima — mencegah path traversal.
-const STORED_PATH = /^[a-z0-9-]+\/[0-9a-f-]{36}\.webp$/;
+const STORED_KEY = /^[a-z0-9-]+\/[0-9a-f-]{36}\.webp$/;
 
 /**
- * Optimasi gambar dengan Sharp lalu simpan ke disk.
+ * Optimasi gambar dengan Sharp lalu simpan ke MinIO.
  * Gambar dikonversi ke WebP agar ukuran kecil dan loading cepat.
  */
 export async function uploadOptimizedImage(file: File, folder = 'projects'): Promise<string> {
@@ -26,34 +26,28 @@ export async function uploadOptimizedImage(file: File, folder = 'projects'): Pro
     .webp({ quality: 82 })
     .toBuffer();
 
-  const relative = `${folder}/${crypto.randomUUID()}.webp`;
-  if (!STORED_PATH.test(relative)) throw new Error('Nama folder gambar tidak valid.');
+  const key = `${folder}/${crypto.randomUUID()}.webp`;
+  if (!STORED_KEY.test(key)) throw new Error('Nama folder gambar tidak valid.');
 
   try {
-    await mkdir(path.join(UPLOAD_ROOT, folder), { recursive: true });
-    await writeFile(path.join(UPLOAD_ROOT, relative), optimized);
+    await storage.put(key, optimized, 'image/webp');
   } catch (err) {
     throw new Error(`Gagal menyimpan gambar: ${err instanceof Error ? err.message : String(err)}`);
   }
-  return PUBLIC_PREFIX + relative;
+  return PUBLIC_PREFIX + key;
 }
 
-/** Hapus gambar dari disk berdasarkan URL publiknya. Berkas yang sudah tidak ada diabaikan. */
+/** Hapus gambar dari MinIO berdasarkan URL publiknya. Berkas yang sudah tidak ada diabaikan. */
 export async function deleteImage(publicUrl: string) {
-  const relative = publicUrl.startsWith(PUBLIC_PREFIX) ? publicUrl.slice(PUBLIC_PREFIX.length) : '';
-  if (!STORED_PATH.test(relative)) return;
-  await unlink(path.join(UPLOAD_ROOT, relative)).catch((err: NodeJS.ErrnoException) => {
-    if (err.code !== 'ENOENT') throw err;
-  });
+  const key = publicUrl.startsWith(PUBLIC_PREFIX) ? publicUrl.slice(PUBLIC_PREFIX.length) : '';
+  if (!STORED_KEY.test(key)) return;
+  await storage.remove(key);
 }
 
 /** Baca berkas gambar untuk disajikan; null bila nama tidak valid atau berkas tidak ada. */
-export async function readStoredImage(relative: string): Promise<ArrayBuffer | null> {
-  if (!STORED_PATH.test(relative)) return null;
-  try {
-    const data = await readFile(path.join(UPLOAD_ROOT, relative));
-    return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
-  } catch {
-    return null;
-  }
+export async function readStoredImage(key: string): Promise<ArrayBuffer | null> {
+  if (!STORED_KEY.test(key)) return null;
+  const data = await storage.get(key);
+  if (!data) return null;
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
 }

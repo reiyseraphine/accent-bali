@@ -18,12 +18,12 @@ Panduan pemasangan langkah demi langkah ada di [SETUP.md](./SETUP.md); daftar en
  (Guest/User/Admin) │   ├─ Halaman .astro (dirender di server)                                   │
                     │   ├─ Middleware ── baca cookie sesi → profil, peran, status dibekukan      │
                     │   ├─ /api/*     ──► Hono (REST API) ── Zod (validasi)                      │
-                    │   └─ /uploads/* ──► berkas gambar dari folder uploads/                     │
+                    │   └─ /uploads/* ──► berkas gambar dari MinIO                               │
                     │          │                                              │                  │
                     │          ▼ Prisma ORM                                   ▼ Sharp → WebP     │
                     │   ┌──────────────────────┐                       ┌──────────────────┐      │
-                    │   │ Docker: PostgreSQL 16 │ ◄── ./dev.sh          │ folder uploads/  │      │
-                    │   │ localhost:5433        │                       │ (disk lokal)     │      │
+                    │   │ Docker: PostgreSQL 16 │ ◄── ./dev.sh ──►      │ Docker: MinIO    │      │
+                    │   │ localhost:5433        │   (+ seeder)          │ S3 :9000, UI 9001│      │
                     │   └──────────────────────┘                       └──────────────────┘      │
                     └──────────────────────────────────────┬─────────────────────────────────────┘
                                                            │ internet (HTTPS, RESEND_API_KEY)
@@ -40,7 +40,7 @@ memakai layanan online Resend:
 |---|---|---|
 | **PostgreSQL** | Container Docker | Seluruh data: akun, sesi login, kode OTP, kategori, proyek, gambar, ulasan, pesan |
 | **Resend** | Layanan online (resend.com) | Mengirim email sungguhan: kode OTP ke email akun yang mendaftar, notifikasi pesan kontak ke email terdaftar setiap admin |
-| **Folder `uploads/`** | Disk laptop, di dalam project | Berkas gambar proyek (WebP) |
+| **MinIO** | Container Docker | Penyimpanan berkas (S3) untuk gambar proyek (WebP); konsol di http://localhost:9001 |
 
 ---
 
@@ -56,6 +56,7 @@ memakai layanan online Resend:
 | Autentikasi | Buatan sendiri (modul `crypto` bawaan Node) | Hash kata sandi scrypt, sesi login, kode OTP |
 | Email | Resend (paket `resend`) | Kirim kode OTP dan notifikasi pesan kontak |
 | Gambar | Sharp | Mengubah unggahan menjadi WebP yang lebih kecil |
+| Penyimpanan berkas | MinIO (paket `minio`) | Menyimpan, membaca, dan menghapus berkas gambar lewat API S3 |
 | Bahasa | TypeScript | Seluruh kode |
 
 ---
@@ -64,10 +65,11 @@ memakai layanan online Resend:
 
 ```
 accent-bali/
-├── docker-compose.yml     Definisi container PostgreSQL
+├── docker-compose.yml     Definisi container PostgreSQL dan MinIO
 ├── dev.sh                 Satu perintah untuk menyalakan semua layanan + website
 ├── .env.example           Templat konfigurasi (disalin menjadi .env, tidak masuk Git)
-├── uploads/               Gambar yang diunggah (dibuat otomatis, tidak masuk Git)
+├── scripts/seed.mjs       Seeder: data awal dari temp/ + gambar sementara ke MinIO
+├── temp/                  Data sumber seeder (ekspor tabel; tidak masuk Git)
 ├── tests/                 Pengujian otomatis: unit/ dan e2e/ (npm test)
 ├── prisma/schema.prisma   Struktur database — sumber ERD laporan
 └── src/
@@ -81,11 +83,12 @@ accent-bali/
     │   ├── otp.ts         Membuat, mengirim, dan mencocokkan kode OTP 6 digit
     │   ├── mailer.ts      Pengiriman email lewat Resend
     │   ├── email.ts       Isi email notifikasi pesan kontak
-    │   ├── image.ts       Sharp → WebP → simpan/hapus/baca di folder uploads/
+    │   ├── storage.ts     Klien MinIO (dipakai website dan seeder)
+    │   ├── image.ts       Sharp → WebP → simpan/hapus/baca di MinIO
     │   └── utils.ts       Slug dan format tanggal
     ├── pages/             Halaman publik, login, pengguna, dan admin/
     │   ├── api/[...path].ts      Meneruskan semua request /api/* ke Hono
-    │   └── uploads/[...path].ts  Menyajikan berkas gambar
+    │   └── uploads/[...path].ts  Menyajikan berkas gambar dari MinIO
     ├── components/        Komponen bersama (PasswordField, OtpBoxes, Popup, FormGuard, …)
     ├── layouts/           MainLayout (publik) dan AdminLayout (dashboard)
     └── styles/global.css  Design system: warna, jarak, kelas bersama
@@ -110,8 +113,26 @@ Delapan tabel:
 | `contact_messages` | Pesan dari formulir kontak | `author_id` agar pengguna bisa melihat riwayat pesannya |
 
 **Perubahan struktur tabel**: ubah `schema.prisma`, lalu jalankan `./dev.sh` — Prisma menyamakan
-tabel di database lokal (`prisma db push`). Tidak ada berkas migrasi; database lokal boleh dikosongkan
-kapan saja dengan `./dev.sh reset`.
+tabel di database lokal (`prisma db push`). Tidak ada berkas migrasi.
+
+**Siklus data**: database dan MinIO dibuat baru setiap kali `./dev.sh` dinyalakan lalu diisi seeder,
+dan dihapus setiap kali dimatikan. Isi database selama pengembangan selalu = data seeder + apa
+yang Anda tambahkan di sesi itu saja.
+
+### 4.1 Seeder (`scripts/seed.mjs`)
+
+Membaca ekspor tabel di `temp/` (`categories`, `projects`, `profiles`, `reviews`,
+`contact_messages`) dan menyesuaikannya dengan sistem sekarang:
+
+| Data | Penyesuaian |
+|---|---|
+| Akun | Email diubah ke domain `example.test`; semua aktif dengan kata sandi contoh `Pengguna123`; ditambah administrator `admin@example.test` / `Admin12345` |
+| Proyek | Data tetap; gambar lama tidak tersedia, jadi tiap proyek diberi 3 **gambar sementara** (dibuat otomatis) yang disimpan ke MinIO, gambar pertama jadi sampul |
+| Ulasan | Ulasan yang akun/proyeknya tidak ada dilewati |
+| Pesan kontak | Email ke `example.test`; pengirim yang bukan akun contoh diganti identitas fiktif dan nomor teleponnya dihapus |
+
+Tidak ada data pribadi asli yang masuk ke database. Bila gambar proyek asli sudah tersedia,
+seeder cukup diubah untuk mengunggah berkas itu menggantikan gambar sementara.
 
 ---
 
@@ -169,9 +190,10 @@ Kode OTP tujuan `RESET_PASSWORD` dikirim ke email → kode cocok → hash kata s
 lama ditutup. Halaman profil memakai alur yang sama untuk mengganti kata sandi.
 
 ### 6.6 Unggah gambar proyek
-Admin mengunggah → **Sharp** mengubah ke WebP (maks. 1800 px) → disimpan sebagai
-`uploads/projects/<uuid>.webp` → alamat `/uploads/projects/<uuid>.webp` disimpan di `project_images`
-→ disajikan oleh `src/pages/uploads/[...path].ts`.
+Admin mengunggah → **Sharp** mengubah ke WebP (maks. 1800 px) → disimpan ke **MinIO** dengan kunci
+`projects/<uuid>.webp` → alamat `/uploads/projects/<uuid>.webp` disimpan di `project_images` →
+disajikan oleh `src/pages/uploads/[...path].ts`, yang membaca berkasnya dari MinIO (browser tidak
+pernah berbicara langsung dengan MinIO).
 
 ### 6.7 Pesan kontak
 Pengguna mengirim formulir (email pengirim otomatis terisi email akunnya) → baris baru di
@@ -203,7 +225,15 @@ Aturan yang dijaga di kode:
 
 | Layanan | Image | Port (hanya `127.0.0.1`) | Data |
 |---|---|---|---|
-| `postgres` | `postgres:16-alpine` | `5433` → 5432 | Volume `accent-bali_postgres-data` (tetap ada walau container dimatikan) |
+| `postgres` | `postgres:16-alpine` | `5433` → 5432 | Volume `accent-bali_postgres-data` |
+| `minio` | `bitnamilegacy/minio:2025.7.23-debian-12-r5` | `9000` (API S3), `9001` (konsol) | Volume `accent-bali_minio-data` |
+
+Kedua volume dihapus setiap kali `./dev.sh` dimatikan.
+
+> Image resmi MinIO tidak lagi diterbitkan (Docker Hub dan Quay). Yang dipakai adalah salinan
+> terakhir dari Bitnami (Agustus 2025), dikunci ke versi itu dan tidak menerima pembaruan keamanan —
+> cukup untuk pengembangan lokal. Karena website memakai API S3 standar, MinIO bisa diganti
+> penyimpanan S3 lain cukup dengan mengubah `docker-compose.yml`.
 
 Port hanya dibuka di `127.0.0.1`, jadi tidak bisa diakses dari jaringan lain. Port 5433 dipilih agar
 tidak bentrok dengan PostgreSQL lain di laptop. `healthcheck` (`pg_isready`) memberi tahu kapan
@@ -217,12 +247,14 @@ database siap.
   ├─ 1. cek Docker terpasang dan berjalan
   ├─ 2. buat .env dari .env.example bila belum ada
   ├─ 3. npm install bila node_modules belum ada
-  ├─ 4. docker compose up -d postgres  →  tunggu Postgres "healthy"
-  ├─ 5. prisma db push  (samakan tabel + buat ulang Prisma Client)
-  └─ 6. npm run dev  (website di localhost:4321, di latar depan)
+  ├─ 4. hapus sisa sesi sebelumnya (docker compose down -v)
+  ├─ 5. docker compose up -d postgres minio  →  tunggu keduanya siap
+  ├─ 6. prisma db push  (buat tabel + buat ulang Prisma Client)
+  ├─ 7. node scripts/seed.mjs  (data awal dari temp/ + gambar sementara ke MinIO)
+  └─ 8. npm run dev  (website di localhost:4321, di latar depan)
            │
-        Ctrl + C ──► website berhenti ──► docker compose down ──► semua mati
-                                          (data database dan gambar tetap disimpan)
+        Ctrl + C ──► website berhenti ──► docker compose down -v ──► semua mati,
+                                          isi database & MinIO DIHAPUS
 ```
 
 Bila website berhenti karena error, container juga ikut dimatikan, sehingga tidak ada yang tertinggal
@@ -230,15 +262,14 @@ berjalan di latar belakang.
 
 | Perintah | Kegunaan |
 |---|---|
-| `./dev.sh` | Semua langkah di atas; `Ctrl + C` mematikan semuanya |
-| `./dev.sh db` | Langkah 1–5 saja; container tetap berjalan di latar belakang |
+| `./dev.sh` | Semua langkah di atas; `Ctrl + C` mematikan dan menghapus semuanya |
+| `./dev.sh db` | Langkah 1–7 saja; container tetap berjalan di latar belakang |
 | `./dev.sh admin EMAIL` | Jadikan akun EMAIL administrator |
 | `npm test` | Seluruh pengujian otomatis (lihat bagian 9) |
 | `./dev.sh status` | Status container |
-| `./dev.sh logs` | 100 baris log terakhir database |
+| `./dev.sh logs [postgres\|minio]` | 100 baris log terakhir |
 | `./dev.sh psql` | Konsol SQL ke database lokal |
-| `./dev.sh down` | Matikan container (data tetap) |
-| `./dev.sh reset` | Hapus data database dan folder `uploads/` (minta konfirmasi), lalu mulai kosong |
+| `./dev.sh down` | Matikan container dan hapus isinya |
 
 ### 8.3 Konfigurasi (`.env`)
 
@@ -249,7 +280,9 @@ berjalan di latar belakang.
 | `RESEND_API_KEY` | Kunci API Resend untuk mengirim email | — (wajib diisi sendiri) |
 | `MAIL_FROM` | Pengirim email | `Accent Bali <onboarding@resend.dev>` |
 | `MAIL_OUTBOX_DIR` | Hanya untuk pengujian: email ditulis ke folder, tidak dikirim | — |
-| `UPLOAD_DIR` | Folder gambar | `uploads` |
+| `MINIO_ENDPOINT`, `MINIO_PORT`, `MINIO_CONSOLE_PORT`, `MINIO_USE_SSL` | Alamat MinIO | `localhost`, `9000`, `9001`, `false` |
+| `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | Login MinIO (lokal) | `accent` / `accent_dev_minio` |
+| `MINIO_BUCKET` | Nama bucket gambar | `accent-bali` |
 
 `.env` tidak pernah masuk Git, dan kunci API **tidak pernah** ditulis di kode. Penerima email tidak
 diatur di `.env`: kode OTP dikirim ke email akun itu sendiri, notifikasi ke email terdaftar admin.
@@ -266,9 +299,10 @@ diatur di `.env`: kode OTP dikirim ke email akun itu sendiri, notifikasi ke emai
 
 ```
 npm test
-  ├─ nyalakan Postgres (bila belum)
+  ├─ nyalakan Postgres + MinIO (bila belum)
   ├─ siapkan database accent_bali_test (terpisah dari data pengembangan) + samakan tabel
-  ├─ nyalakan website uji di port 4399 dengan folder gambar & folder email sementara
+  ├─ nyalakan website uji di port 4399 dengan bucket MinIO terpisah (accent-bali-test)
+  │  dan folder email sementara
   ├─ node --test  →  tests/unit/*.test.mjs  +  tests/e2e/*.test.mjs
   └─ matikan website uji, hapus folder sementara (container yang tadinya mati dimatikan lagi)
 ```
@@ -287,7 +321,7 @@ npm test
 Arsitektur ini tidak terikat pada layanan tertentu. Untuk server sungguhan cukup:
 - `DATABASE_URL` diarahkan ke PostgreSQL server,
 - `MAIL_FROM` memakai domain sendiri yang sudah diverifikasi di Resend,
-- `UPLOAD_DIR` diarahkan ke folder yang tetap ada (tidak terhapus saat aplikasi diperbarui) dan
-  ikut dicadangkan.
+- `MINIO_*` diarahkan ke penyimpanan S3 sungguhan (MinIO, AWS S3, dsb.) yang dicadangkan,
+- siklus "hapus setiap dimatikan" milik `./dev.sh` tidak dipakai — itu hanya untuk pengembangan.
 
 Kode aplikasi tidak perlu diubah.

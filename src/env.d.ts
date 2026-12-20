@@ -8,8 +8,13 @@ interface ImportMetaEnv {
   readonly MAIL_FROM?: string;
   /** Hanya untuk pengujian: email ditulis ke folder ini, tidak dikirim. */
   readonly MAIL_OUTBOX_DIR?: string;
-  /** Folder penyimpanan gambar unggahan. Bawaan: ./uploads */
-  readonly UPLOAD_DIR?: string;
+  /** Penyimpanan gambar (MinIO/S3). Bawaan: MinIO lokal dari docker-compose.yml. */
+  readonly MINIO_ENDPOINT?: string;
+  readonly MINIO_PORT?: string;
+  readonly MINIO_USE_SSL?: string;
+  readonly MINIO_ACCESS_KEY?: string;
+  readonly MINIO_SECRET_KEY?: string;
+  readonly MINIO_BUCKET?: string;
 }
 
 interface ImportMeta {

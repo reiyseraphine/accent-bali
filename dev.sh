@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
-# Pembantu pengembangan lokal: PostgreSQL di Docker, lalu website Astro.
+# Pembantu pengembangan lokal: PostgreSQL + MinIO di Docker, seeder, lalu website Astro.
 #
-#   ./dev.sh              nyalakan semuanya: container Postgres → tunggu database siap →
-#                         samakan tabel dengan prisma/schema.prisma → jalankan website (npm run dev).
-#                         Tekan Ctrl+C untuk mematikan website DAN database sekaligus.
-#                         Data database dan gambar unggahan tetap tersimpan.
-#   ./dev.sh db           hanya nyalakan container (tetap berjalan di latar belakang) + samakan tabel
+# Setiap kali dinyalakan, semuanya mulai dari NOL: database dan MinIO dibuat ulang lalu diisi
+# seeder (scripts/seed.mjs, data dari ./temp). Setiap kali dimatikan, isinya DIHAPUS (volume).
+# Data yang Anda buat selama website berjalan tidak dibawa ke sesi berikutnya.
+#
+#   ./dev.sh              nyalakan: container Postgres & MinIO (baru) → samakan tabel → seeder →
+#                         website (npm run dev). Ctrl+C mematikan website dan container sekaligus,
+#                         dan menghapus isi database & MinIO.
+#   ./dev.sh db           sama, tetapi tanpa website; container tetap berjalan di latar belakang
 #   ./dev.sh admin EMAIL  jadikan akun EMAIL sebagai administrator
 #   ./dev.sh status       lihat container yang berjalan
-#   ./dev.sh logs         100 baris log terakhir database
+#   ./dev.sh logs [svc]   100 baris log terakhir (postgres atau minio; bawaan postgres)
 #   ./dev.sh psql         buka konsol SQL ke database lokal
-#   ./dev.sh down         matikan container (data tetap tersimpan)
-#   ./dev.sh reset        HAPUS seluruh isi database lokal dan gambar unggahan, lalu mulai kosong
+#   ./dev.sh down         matikan container dan hapus isinya
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
-readonly WAIT_TIMEOUT_SECONDS=60
+readonly WAIT_TIMEOUT_SECONDS=90
 readonly APP_URL="http://localhost:4321"
 
 usage() {
-  echo "pemakaian: $0 [db|admin EMAIL|status|logs|psql|down|reset]" >&2
+  echo "pemakaian: $0 [db|admin EMAIL|status|logs [postgres|minio]|psql|down]" >&2
   exit 2
 }
 
@@ -54,7 +56,7 @@ ensure_dependencies() {
   fi
 }
 
-# Docker Compose membaca .env sendiri untuk POSTGRES_*; bawaannya di docker-compose.yml.
+# Docker Compose membaca .env sendiri untuk POSTGRES_* dan MINIO_*; bawaannya di docker-compose.yml.
 compose() {
   docker compose "$@"
 }
@@ -68,8 +70,8 @@ env_value() {
 }
 
 wait_until_healthy() {
-  local container status waited=0
-  container=$(compose ps -q postgres)
+  local service="$1" container status waited=0
+  container=$(compose ps -q "$service")
   while (( waited < WAIT_TIMEOUT_SECONDS )); do
     status=$(docker inspect -f '{{.State.Health.Status}}' "$container" 2>/dev/null || echo "starting")
     if [[ "$status" == "healthy" ]]; then
@@ -78,36 +80,67 @@ wait_until_healthy() {
     sleep 1
     waited=$((waited + 1))
   done
-  echo "Postgres belum siap setelah ${WAIT_TIMEOUT_SECONDS} detik. Lihat ./dev.sh logs." >&2
+  echo "$service belum siap setelah ${WAIT_TIMEOUT_SECONDS} detik. Lihat ./dev.sh logs $service." >&2
   exit 1
 }
 
-# Nyalakan Postgres dan samakan tabel. Dipakai oleh ./dev.sh, ./dev.sh db dan ./dev.sh reset.
+# Image MinIO Bitnami menyala dua kali saat pertama dibuat (tahap persiapan, lalu yang sebenarnya);
+# healthcheck sudah lulus di tahap pertama. Tunggu sampai tahap kedua dimulai dan API menjawab.
+wait_until_minio_ready() {
+  local waited=0 port
+  port=$(env_value MINIO_PORT 9000)
+  while (( waited < WAIT_TIMEOUT_SECONDS )); do
+    if compose logs minio 2>/dev/null | grep -q '\*\* Starting MinIO \*\*' \
+       && curl -fs -o /dev/null "http://127.0.0.1:${port}/minio/health/live"; then
+      return 0
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  echo "MinIO belum siap setelah ${WAIT_TIMEOUT_SECONDS} detik. Lihat ./dev.sh logs minio." >&2
+  exit 1
+}
+
+# Hapus container DAN volume (isi database & MinIO).
+wipe() {
+  compose down -v --remove-orphans
+}
+
+# Mulai dari nol: buat ulang container, samakan tabel, isi seeder. Dipakai ./dev.sh dan ./dev.sh db.
 start_services() {
   require_docker
   ensure_env
   ensure_dependencies
-  compose up -d postgres
-  wait_until_healthy
+  echo "dev.sh: menghapus sisa data sesi sebelumnya (bila ada)…"
+  wipe >/dev/null 2>&1 || true
+  compose up -d postgres minio
+  wait_until_healthy postgres
+  wait_until_healthy minio
+  wait_until_minio_ready
   echo "dev.sh: Postgres siap di localhost:$(env_value POSTGRES_PORT 5433)."
+  echo "dev.sh: MinIO siap — konsol http://localhost:$(env_value MINIO_CONSOLE_PORT 9001)" \
+    "(login: $(env_value MINIO_ACCESS_KEY accent) / lihat MINIO_SECRET_KEY di .env.example)."
   node_modules/.bin/prisma db push
+  echo "dev.sh: mengisi data awal (seeder)…"
+  node --env-file=.env scripts/seed.mjs
 }
 
 shutdown_all() {
   trap - EXIT INT TERM
   echo
-  echo "dev.sh: mematikan website dan database…"
-  compose down --remove-orphans
-  echo "dev.sh: semua sudah mati. Data database dan gambar tetap tersimpan."
+  echo "dev.sh: mematikan website, database, dan MinIO, lalu menghapus isinya…"
+  wipe
+  echo "dev.sh: semua sudah mati dan bersih. ./dev.sh berikutnya mulai lagi dari data seeder."
 }
 
 cmd_all() {
-  start_services
+  # Trap dipasang sebelum menyalakan layanan, supaya Ctrl+C saat seeder pun tetap membersihkan.
   trap shutdown_all EXIT
   trap 'exit 130' INT TERM
-  echo "dev.sh: menjalankan website di ${APP_URL} — tekan Ctrl+C untuk mematikan semuanya."
+  start_services
+  echo "dev.sh: menjalankan website di ${APP_URL} — tekan Ctrl+C untuk mematikan dan menghapus semuanya."
   # Di latar depan: Ctrl+C sampai ke npm/Astro dan ke skrip ini sekaligus. Setelah website berhenti
-  # (karena Ctrl+C atau karena error), trap EXIT mematikan container database.
+  # (karena Ctrl+C atau karena error), trap EXIT mematikan dan menghapus container.
   npm run dev || true
 }
 
@@ -128,37 +161,20 @@ SQL
     echo "Akun dengan email itu belum ada. Daftar dulu di website, lalu ulangi." >&2
     exit 1
   fi
-  echo "dev.sh: akun tersebut sekarang administrator. Keluar lalu masuk lagi di website."
-}
-
-cmd_reset() {
-  require_docker
-  read -r -p "Semua data database LOKAL dan gambar unggahan akan dihapus. Ketik 'hapus' untuk lanjut: " answer
-  if [[ "$answer" != "hapus" ]]; then
-    echo "Dibatalkan."
-    exit 1
-  fi
-  compose down -v --remove-orphans
-  local uploads
-  uploads=$(env_value UPLOAD_DIR uploads)
-  # Hanya folder bernama sederhana di dalam project yang boleh dihapus otomatis.
-  if [[ "$uploads" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ && "$uploads" != ".." ]]; then
-    rm -rf "./$uploads"
-  else
-    echo "dev.sh: UPLOAD_DIR ($uploads) bukan folder sederhana di dalam project — gambar tidak dihapus otomatis."
-  fi
-  start_services
-  echo "dev.sh: database kosong siap. Jalankan ./dev.sh untuk menyalakan website."
+  echo "dev.sh: akun tersebut sekarang administrator. Muat ulang halaman website."
 }
 
 case "${1:-}" in
   "")     cmd_all ;;
-  db)     start_services; echo "dev.sh: layanan tetap berjalan. Matikan dengan ./dev.sh down." ;;
+  db)     start_services; echo "dev.sh: layanan tetap berjalan. Matikan (dan hapus isinya) dengan ./dev.sh down." ;;
   admin)  cmd_admin "${2:-}" ;;
   status) require_docker; compose ps ;;
-  logs)   require_docker; compose logs --tail 100 postgres ;;
+  logs)
+    case "${2:-postgres}" in
+      postgres|minio) require_docker; compose logs --tail 100 "${2:-postgres}" ;;
+      *) usage ;;
+    esac ;;
   psql)   require_docker; compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' ;;
-  down)   require_docker; compose down --remove-orphans ;;
-  reset)  cmd_reset ;;
+  down)   require_docker; wipe ;;
   *)      usage ;;
 esac

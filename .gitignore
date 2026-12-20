@@ -1,5 +1,5 @@
 node_modules
-
+temp
 # Secrets — never commit (SETUP.md relies on this)
 .env
 .env.*
@@ -21,5 +21,5 @@ dist/
 .claude/backlog/runs/*-supervisor.log
 .claude/backlog/runs/sessions/
 
-# Gambar unggahan (disimpan lokal oleh src/lib/image.ts)
+# Folder gambar lokal dari versi sebelum MinIO (tidak dipakai lagi)
 uploads/

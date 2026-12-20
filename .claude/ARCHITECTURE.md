@@ -11,7 +11,7 @@ stack:
   orm: prisma-6
   database: postgresql-16-local-docker
   auth: in-app-scrypt-db-sessions-email-otp
-  storage: local-disk-uploads
+  storage: minio-s3-docker
   mail: resend-sdk
   deploy: none-local-docker-compose
 integrations: [resend]
@@ -28,22 +28,35 @@ Sistem Informasi Manajemen Portofolio for Accent Bali Architecture — the S1 Si
 project (Tugas Akhir) of ITB STIKOM Bali. A public portfolio site of architecture projects with a
 registered-user layer (star ratings, reviews, contact messages, own-activity page) and an admin
 dashboard (projects, image galleries, categories, review moderation, messages, user ban/unban).
-All UI copy is Bahasa Indonesia. The database starts empty: no seed data.
+All UI copy is Bahasa Indonesia. Dev data is ephemeral: `./dev.sh` recreates Postgres + MinIO and
+seeds them from `temp/` on every start, and deletes both volumes on shutdown.
 
-**Local except email (owner decisions 2026-12-21).** Postgres runs in Docker, auth is in-app, images
-live on local disk. Email goes through the Resend SDK
+**Local except email (owner decisions 2026-12-21).** Postgres and MinIO run in Docker, auth is in-app. Email goes through the Resend SDK
 (`resend` 6.42.0, `RESEND_API_KEY` from `.env`); Mailpit/SMTP were removed.
 
 ## Components
 One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 4321. No monorepo.
 
 - `docker-compose.yml` — `postgres` (`postgres:16-alpine`, `127.0.0.1:${POSTGRES_PORT:-5433}`, volume
-  `accent-bali_postgres-data`, `pg_isready` healthcheck).
-- `dev.sh` — bare `./dev.sh`: Docker check → `.env` from `.env.example` if missing → `npm install` if
-  needed → warn if `RESEND_API_KEY` is empty → compose up postgres → wait healthy → `prisma db push` → `npm run dev` in the
-  foreground; Ctrl+C or the app exiting runs `docker compose down` (volume and `uploads/` kept).
-  Subcommands: `db`, `admin EMAIL` (psql variable, injection-safe), `status`, `logs [svc]`, `psql`,
-  `down`, `reset` (drops the volume and `uploads/` after typed confirmation).
+  `accent-bali_postgres-data`, `pg_isready` healthcheck) and `minio`
+  (`bitnamilegacy/minio:2025.7.23-debian-12-r5` — official MinIO images were withdrawn from Docker
+  Hub/Quay; this frozen Bitnami copy gets no security updates, local dev only; S3 `127.0.0.1:9000`,
+  console `:9001`, volume `accent-bali_minio-data`, curl healthcheck). The Bitnami image starts MinIO
+  twice on first boot (setup pass, then real); the healthcheck passes during the first, so callers
+  wait for the log line `** Starting MinIO **` plus `/minio/health/live`. Do not set
+  `MINIO_DEFAULT_BUCKETS`; the app creates buckets itself.
+- `dev.sh` — bare `./dev.sh`: Docker check → `.env` from `.env.example` if missing → warn if
+  `RESEND_API_KEY` empty → `npm install` if needed → `compose down -v` (wipe leftovers) → up postgres +
+  minio → wait ready → `prisma db push` → `node --env-file=.env scripts/seed.mjs` → `npm run dev` in
+  the foreground; Ctrl+C or the app exiting runs `compose down -v --remove-orphans` (both volumes
+  deleted). Subcommands: `db` (same minus the app, detached), `admin EMAIL` (psql variable,
+  injection-safe), `status`, `logs [postgres|minio]`, `psql`, `down` (wipes).
+- `scripts/seed.mjs` — reads `temp/{categories,projects,profiles,reviews,contact_messages}_rows.json`
+  (old-database exports, gitignored). Emails → `@example.test`; non-dummy contact senders replaced
+  by fictional ones, phone dropped; all accounts verified with password `Pengguna123`; adds
+  `admin@example.test` / `Admin12345`; 3 Sharp-generated placeholder WebP images per project → MinIO
+  (first = cover); skips reviews/messages whose account or project is missing. Imports
+  `src/lib/auth.ts` and `src/lib/storage.ts` via Node type stripping. Skips if data already exists.
 - `src/pages/` — server-rendered Astro pages. Public: `index`, `portfolio/`, `about`, `contact`.
   Auth: `masuk`, `daftar`, `verifikasi`, `lupa-password`, `keluar.ts`, `akun-dibekukan`.
   User: `profil`, `aktivitas`. Admin: `admin/` (dashboard, `proyek/`, `pengguna/`, `ulasan`, `pesan`,
@@ -76,7 +89,9 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
     rejections. If `MAIL_OUTBOX_DIR` is set (tests), writes each email as JSON there instead.
     `email.ts` — contact notification to every active, verified ADMIN's registered email, Reply-To
     the sender.
-  - `image.ts` — Sharp → WebP → `UPLOAD_DIR` (default `./uploads`), `deleteImage`, `readStoredImage`.
+  - `storage.ts` — MinIO client from an env object (`MINIO_*`, defaults match compose): `put`, `get`
+    (null when missing), `remove`; creates the bucket lazily. Shared by the app and the seeder.
+  - `image.ts` — Sharp → WebP → MinIO key `projects/<uuid>.webp`, `deleteImage`, `readStoredImage`.
   - `prisma.ts` (singleton client), `utils.ts` (slug, date format).
 - `src/components/` — `ProjectCard`, `ProjectForm`, `Stars`, `PasswordField`, `OtpBoxes`,
   `ResendOtp`, `Popup`, `FormGuard` (client-side checks; submit is never disabled).
@@ -84,7 +99,6 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
 - `src/styles/global.css` — the design system.
 - `prisma/schema.prisma` — single source of truth for the DB and the thesis ERD. Eight models:
   Profile, Session, OtpCode, Category, Project, ProjectImage, Review, ContactMessage.
-- `scripts/dummy-messages.mjs` — writes demo contact messages into the local database.
 
 ## Data flow
 1. Browser → Astro page (SSR). Middleware resolves the session cookie to a profile (role re-read
@@ -95,13 +109,15 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
    `emailVerifiedAt`, creates a session. Login refuses unverified accounts (redirect to
    `/verifikasi?belum=1`). Forgot/change password use `RESET_PASSWORD` OTPs; reset revokes all
    sessions, change revokes all but the current one.
-4. Image upload: multipart → Sharp → WebP → `uploads/projects/<uuid>.webp` → URL
-   `/uploads/projects/<uuid>.webp` in `project_images`.
+4. Image upload: multipart → Sharp → WebP → MinIO key `projects/<uuid>.webp` → URL
+   `/uploads/projects/<uuid>.webp` in `project_images`; the `/uploads` route proxies from MinIO.
 5. Contact form → `contact_messages` row → Resend notification to admins (failure logged, message kept).
 
 ## Constraints & conventions
-- **Everything is local.** Data in the Docker Postgres and `uploads/` is disposable dev data: agents
-  may run `prisma db push` and `./dev.sh db|admin`. `./dev.sh reset` stays the owner's (typed
+- **Everything is local and ephemeral.** Docker Postgres + MinIO are recreated and seeded on every
+  `./dev.sh` start and wiped on shutdown. Agents may run `prisma db push`, `./dev.sh admin`; starting
+  `./dev.sh`/`./dev.sh db` or running `./dev.sh down` wipes the shared stack, so not while the owner's
+  session is up (typed
   confirmation). The pre-bash hook blocks DB-writing commands only if `.env`'s `DATABASE_URL` host is
   not local. Agents never point `DATABASE_URL` at a non-local database and never send real email
   outside an owner-requested check (tests use the outbox).
@@ -110,7 +126,7 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   emails are stored lowercase (`normalizeEmail`) — every lookup normalises first.
 - **Schema changes:** edit `prisma/schema.prisma` → (hook validates and regenerates the client) →
   `./dev.sh db` (or `npx prisma db push`). `db push` drops columns with their data; say so. There are
-  no migration files. A required column added to a non-empty table needs `./dev.sh reset`.
+  no migration files. Every start is a fresh database, so schema changes never meet old data.
 - **API error contract:** every `:id` route runs `validId` (non-UUID → 404) after the auth guards;
   `onError` maps malformed JSON → 400, Prisma P2025/P2023 → 404, P2002 → 409, P2003 → 400. A 500
   means a real bug. Redirect targets (`?next=`, `?dari=`) go through `safeRedirectPath`.
@@ -127,9 +143,9 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
 - No CI/CD, deploy manifests or cloud infra in this repo; local Docker Compose only.
 
 ## Gates available today
-- `npm test` — `tests/run.sh`: Docker Postgres up, separate DB `accent_bali_test` (schema
+- `npm test` — `tests/run.sh`: Docker Postgres + MinIO up, separate DB `accent_bali_test` (schema
   synced, never reset — Prisma refuses `--force-reset` from AI agents; data is RUN_ID-tagged
-  instead), dev server on :4399 with a temp `UPLOAD_DIR`, then `node --test` over
+  instead), dev server on :4399 with MinIO bucket `accent-bali-test`, then `node --test` over
   `tests/unit/*.test.mjs` (pure functions, imports `.ts` via Node type stripping) and
   `tests/e2e/*.test.mjs` (HTTP with cookie jar; OTP codes from `MAIL_OUTBOX_DIR`, email itself
   not tested — owner decision; empty `RESEND_API_KEY`; fake

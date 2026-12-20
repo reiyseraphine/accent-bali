@@ -1,5 +1,8 @@
-# Database lokal untuk pengembangan. Jalankan lewat ./dev.sh, bukan langsung.
-# Email dikirim lewat Resend (RESEND_API_KEY di .env), bukan dari container.
+# Layanan lokal untuk pengembangan. Jalankan lewat ./dev.sh, bukan langsung.
+#   postgres — database aplikasi
+#   minio    — penyimpanan berkas (S3) untuk gambar proyek; konsol di http://localhost:9001
+# ./dev.sh menghapus seluruh isi keduanya (volume) setiap kali dimatikan, lalu mengisi ulang
+# dari seeder saat dinyalakan. Email dikirim lewat Resend, bukan dari container.
 name: accent-bali
 
 services:
@@ -22,5 +25,29 @@ services:
       timeout: 3s
       retries: 30
 
+  minio:
+    # Image resmi MinIO tidak lagi diterbitkan (Docker Hub/Quay). Ini salinan Bitnami terakhir
+    # (Agustus 2025), dikunci ke versi ini; tidak menerima pembaruan keamanan — hanya untuk lokal.
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r5
+    container_name: accent-bali-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-accent}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-accent_dev_minio}
+      # Bucket dibuat oleh aplikasi/seeder sendiri. Jangan pakai MINIO_DEFAULT_BUCKETS: image Bitnami
+      # lalu menyalakan MinIO dua kali dan permintaan pertama bisa terputus.
+    ports:
+      # Hanya bisa diakses dari laptop ini: 9000 = API S3, 9001 = konsol web.
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio-data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
 volumes:
   postgres-data:
+  minio-data:

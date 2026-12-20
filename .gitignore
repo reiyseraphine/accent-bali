@@ -22,4 +22,4 @@ dist/
 .claude/backlog/runs/sessions/
 
 # Folder gambar lokal dari versi sebelum MinIO (tidak dipakai lagi)
-uploads/
+/uploads/

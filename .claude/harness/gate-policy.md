@@ -15,7 +15,8 @@ Replace the "Cost" column as numbers come in — numbers from another repo are n
 | typecheck | `npx tsc --noEmit` | unmeasured | `.ts` files only (`src/api`, `src/lib`, `src/middleware.ts`) — not `.astro` |
 | prisma schema | `npx prisma validate` | seconds | runs automatically from the PostToolUse hook on `schema.prisma` edits |
 | schema sync | `./dev.sh db` | seconds | local Postgres up + `prisma db push`; needs Docker running |
-| lint / test / format | — | — | no command exists; report SKIPPED |
+| test | `npm test` | ~7 s run + server start | unit + e2e (79), separate `accent_bali_test` DB, Docker needed |
+| lint / format | — | — | no command exists; report SKIPPED |
 
 ## Rule 1 — run what the change can break
 `git diff --name-only <base>...HEAD` decides.
@@ -55,8 +56,8 @@ its path, then run it in isolation **3 times**. Three clean isolation runs plus 
 sufficient. **But**: if it passes in isolation, diagnose *why* before filing it as flaky.
 
 ## What no gate here can catch
-Runtime flows (sign-up → OTP → login, password reset, upload, contact mail, ban). No committed suite
-covers them; verify them against `./dev.sh db` + `astro dev` (read OTP codes from the Mailpit API,
-`GET http://localhost:8025/api/v1/messages`) and say exactly which flows were exercised.
+Client-side JavaScript in `.astro` pages (buttons, fetch calls, drag-and-drop) — the e2e suite
+drives the server over HTTP, not a browser. Check UI behaviour by reading the script against the
+API contract, and say so.
 
 `typecheck` and `astro check` were brought to 0 errors on 2026-12-21; any new error is a regression.

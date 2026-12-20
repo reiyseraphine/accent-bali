@@ -2,16 +2,17 @@
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import Stars from '../../../components/Stars.astro';
 import { prisma } from '../../../lib/prisma';
-import { formatDate } from '../../../lib/utils';
+import { formatDate, isUuid } from '../../../lib/utils';
+import { safeRedirectPath } from '../../../lib/auth';
 
 const { id } = Astro.params;
+if (!isUuid(id)) return Astro.redirect('/admin/pengguna');
 
 // Halaman asal, supaya tombol kembali membawa admin ke tempat ia menekan tautan.
-const dariParam = Astro.url.searchParams.get('dari') ?? '';
-const kembaliKe = dariParam.startsWith('/') ? dariParam : '/admin/pengguna';
+const kembaliKe = safeRedirectPath(Astro.url.searchParams.get('dari'), '/admin/pengguna');
 
 const user = await prisma.profile.findUnique({
-  where: { id: id! },
+  where: { id },
   include: {
     reviews: {
       include: { project: { select: { title: true, slug: true } } },
@@ -64,9 +65,11 @@ const labelStatus = {
             Bekukan akun (banned)
           </button>
         )}
-        <button class="btn btn-sm btn-ghost" data-role="ADMIN" data-id={user.id} data-nama={user.fullName}>
-          Jadikan administrator
-        </button>
+        {!user.isBanned && (
+          <button class="btn btn-sm btn-ghost" data-role="ADMIN" data-id={user.id} data-nama={user.fullName}>
+            Jadikan administrator
+          </button>
+        )}
       </div>
     )}
 
@@ -158,8 +161,8 @@ const labelStatus = {
   </section>
 
   <script>
-    async function ubah(id: string, body: Record<string, unknown>, pesanGagal: string) {
-      const res = await fetch(`/api/users/${id}`, {
+    async function ubah(btn: HTMLButtonElement, body: Record<string, unknown>, pesanGagal: string) {
+      const res = await fetch(`/api/users/${btn.dataset.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -170,6 +173,7 @@ const labelStatus = {
       }
       const data = await res.json().catch(() => ({}));
       alert(data.error ?? pesanGagal);
+      btn.disabled = false;
     }
 
     document.querySelectorAll<HTMLButtonElement>('[data-ban]').forEach((btn) => {
@@ -180,7 +184,7 @@ const labelStatus = {
           : `Aktifkan kembali akun ${btn.dataset.nama}?`;
         if (!confirm(teks)) return;
         btn.disabled = true;
-        ubah(btn.dataset.id!, { isBanned: bekukan }, 'Gagal mengubah status akun.');
+        ubah(btn, { isBanned: bekukan }, 'Gagal mengubah status akun.');
       });
     });
 
@@ -192,7 +196,7 @@ const labelStatus = {
           : `Turunkan ${btn.dataset.nama} menjadi pengguna biasa?`;
         if (!confirm(teks)) return;
         btn.disabled = true;
-        ubah(btn.dataset.id!, { role: btn.dataset.role }, 'Gagal mengubah peran pengguna.');
+        ubah(btn, { role: btn.dataset.role }, 'Gagal mengubah peran pengguna.');
       });
     });
   </script>

@@ -28,6 +28,7 @@ accent-bali/
 ├── dev.sh                   Nyalakan database + website dalam satu perintah (lihat "Perintah")
 ├── ARCHITECTURE.md          Penjelasan arsitektur sistem
 ├── .env.example             Templat konfigurasi (disalin ke .env)
+├── tests/                   Pengujian otomatis (lihat "Pengujian")
 ├── prisma/
 │   └── schema.prisma        Struktur database — dasar ERD di laporan
 ├── src/
@@ -134,6 +135,8 @@ Berkas gambar disajikan di `/uploads/projects/<id>.webp` (di luar prefiks `/api`
 ./dev.sh db        # hanya nyalakan database di latar belakang (./dev.sh down untuk mematikan)
 ./dev.sh reset     # HAPUS semua data database lokal, mulai dari kosong
 npm run dev        # jalankan website saja (database harus sudah menyala)
+npm test           # seluruh pengujian otomatis (unit + end-to-end, butuh Docker)
+npm run test:unit  # hanya unit test, tanpa Docker
 npm run build      # build produksi
 npm run preview    # jalankan hasil build
 npm run db:push    # terapkan schema.prisma ke database
@@ -143,6 +146,28 @@ npm run db:generate # buat ulang Prisma Client setelah schema berubah
 
 > Setelah mengubah `schema.prisma`, jalankan `./dev.sh` (sama dengan `db:push` +
 > `db:generate`) sebelum `npm run dev`.
+
+## Pengujian
+
+```bash
+npm test
+```
+
+79 pengujian otomatis memakai test runner bawaan Node (`node:test`), tanpa paket tambahan:
+
+| Berkas | Isi |
+|---|---|
+| `tests/unit/auth.test.mjs` | Syarat kata sandi, hash scrypt, normalisasi email, penolakan open redirect |
+| `tests/unit/utils.test.mjs` | Slug, pemeriksa UUID, format tanggal |
+| `tests/e2e/auth.test.mjs` | Daftar, kode verifikasi (salah, bekas, batas 5 kali, jeda kirim ulang), masuk/keluar, sesi kedaluwarsa, lupa & ganti kata sandi, akun dibekukan |
+| `tests/e2e/public.test.mjs` | Halaman publik, proyek draf tersembunyi, penyaring & halaman, alamat aneh, berkas gambar |
+| `tests/e2e/admin.test.mjs` | Hak akses admin, kategori, proyek, gambar (unggah, sampul, urutan, hapus, berkas rusak/besar), pengguna (bekukan, peran) |
+| `tests/e2e/reviews-contact.test.mjs` | Ulasan (moderasi, satu per proyek, hapus), pesan kontak & notifikasi email |
+
+End-to-end berjalan terhadap website sungguhan di port 4399 dengan database **terpisah**
+(`accent_bali_test`) dan folder gambar sementara, jadi data pengembangan tidak tersentuh. Kode
+verifikasi dibaca otomatis dari Mailpit. Daftar ini dapat langsung dipakai sebagai bukti
+*black box testing* di laporan.
 
 ## Catatan untuk penulisan laporan
 

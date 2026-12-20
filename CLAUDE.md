@@ -49,10 +49,12 @@ scripts/                 dummy-messages.mjs — writes demo data to the local da
 .claude/                 harness: rules, agents, commands, skills, hooks, backlog, runner
 ```
 
-Commands (canonical list: `.claude/project-profile.json`): `npm install` · `npm run build` ·
+Commands (canonical list: `.claude/project-profile.json`): `npm install` · `npm test` (unit + e2e,
+needs Docker; own DB `accent_bali_test`, port 4399) · `npm run test:unit` · `npm run build` ·
 `npx tsc --noEmit` (`.ts` only) · `./dev.sh db` (start DB + sync schema, detached) · `./dev.sh down`.
 Bare `./dev.sh` and `npm run dev` are foreground servers — background only (a hook blocks them in the
-foreground). There is no test runner, linter or formatter yet (open decision in `.claude/ARCHITECTURE.md`).
+foreground). No linter or formatter. New behaviour gets a test in `tests/` (node:test, no new deps).
+After a schema change, a dev server that was already running keeps the old Prisma Client — restart it.
 
 ## Project rules
 

@@ -215,6 +215,7 @@ Selesai bekerja: tekan `Ctrl + C`.
 | `./dev.sh down` | Matikan container (data tetap tersimpan) |
 | `./dev.sh reset` | **Hapus semua data dan gambar**, lalu mulai dari database kosong |
 | `npm run dev` | Jalankan website saja (container harus sudah menyala: `./dev.sh db`) |
+| `npm test` | Jalankan seluruh pengujian otomatis (butuh Docker berjalan) |
 | `npm run build` | Build untuk produksi |
 | `npm run db:studio` | Buka Prisma Studio — lihat & edit isi database lewat browser |
 
@@ -275,9 +276,10 @@ berkas baru dibuat dari `.env.example`.
 **Gambar gagal diunggah**
 Pastikan folder project bisa ditulisi. Gambar disimpan di folder `uploads/` di dalam project.
 
-**Halaman error setelah mengubah `schema.prisma`**
-Matikan dengan `Ctrl + C`, lalu jalankan `./dev.sh` lagi — tabel disamakan dan Prisma Client dibuat
-ulang otomatis.
+**Halaman error setelah mengubah `schema.prisma` (mis. `Argument id is missing` atau `Unknown argument`)**
+Website yang sedang berjalan masih memakai Prisma Client versi lama — Prisma Client hanya dibaca
+sekali saat website dinyalakan. Matikan dengan `Ctrl + C`, lalu jalankan `./dev.sh` lagi: tabel
+disamakan, Prisma Client dibuat ulang, dan website menyala dengan versi baru.
 
 **Akun terlanjur dibekukan (banned) dan ingin dibuka**
 Buka dashboard admin → **Pengguna** → klik nama pengguna → **Aktifkan kembali**.

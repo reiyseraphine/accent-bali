@@ -14,7 +14,7 @@ case "$file" in
     # validate needs DATABASE_URL to resolve, not to connect: a placeholder when .env is absent.
     export DATABASE_URL="${DATABASE_URL:-postgresql://placeholder@localhost:5433/placeholder}"
     if out=$(node_modules/.bin/prisma validate 2>&1 && node_modules/.bin/prisma generate 2>&1 | tail -3); then
-      echo "schema.prisma valid, Prisma Client regenerated. The local database is NOT updated yet: run ./dev.sh db (or npx prisma db push) and name any dropped column or table — db push deletes its data."
+      echo "schema.prisma valid, Prisma Client regenerated. The local database is NOT updated yet: run ./dev.sh db (or npx prisma db push) and name any dropped column or table — db push deletes its data. A dev server that was already running keeps the old client until restarted."
       exit 0
     else
       echo "Prisma schema check failed after editing prisma/schema.prisma:" >&2

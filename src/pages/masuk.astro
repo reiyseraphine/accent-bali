@@ -3,11 +3,10 @@ import MainLayout from '../layouts/MainLayout.astro';
 import PasswordField from '../components/PasswordField.astro';
 import FormGuard from '../components/FormGuard.astro';
 import { prisma } from '../lib/prisma';
-import { dummyPasswordHash, isValidEmail, normalizeEmail, verifyPassword } from '../lib/auth';
+import { dummyPasswordHash, isValidEmail, normalizeEmail, safeRedirectPath, verifyPassword } from '../lib/auth';
 import { createSession } from '../lib/session';
 
-const nextParam = Astro.url.searchParams.get('next') ?? '';
-const tujuan = nextParam.startsWith('/') ? nextParam : '/';
+const tujuan = safeRedirectPath(Astro.url.searchParams.get('next'));
 
 if (Astro.locals.userId) {
   return Astro.redirect(Astro.locals.role === 'ADMIN' ? '/admin' : tujuan);

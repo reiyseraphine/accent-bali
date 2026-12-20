@@ -65,6 +65,7 @@ accent-bali/
 ├── dev.sh                 Satu perintah untuk menyalakan semua layanan + website
 ├── .env.example           Templat konfigurasi (disalin menjadi .env, tidak masuk Git)
 ├── uploads/               Gambar yang diunggah (dibuat otomatis, tidak masuk Git)
+├── tests/                 Pengujian otomatis: unit/ dan e2e/ (npm test)
 ├── prisma/schema.prisma   Struktur database — sumber ERD laporan
 └── src/
     ├── middleware.ts      Penjaga akses halaman
@@ -120,6 +121,9 @@ kapan saja dengan `./dev.sh reset`.
 | Menebak apakah email terdaftar lewat halaman masuk | Email tak terdaftar dan kata sandi salah mendapat pesan dan lama proses yang sama |
 | Kata sandi lama masih dipakai di perangkat lain | Setelah atur ulang kata sandi, semua sesi lama ditutup; setelah ganti kata sandi di profil, semua sesi lain ditutup |
 | Mengakses berkas di luar folder gambar | Alamat `/uploads/` hanya menerima pola nama berkas yang dibuat sistem sendiri (`folder/uuid.webp`) |
+| Dibawa ke situs lain setelah masuk (open redirect) | `?next=` dan `?dari=` hanya menerima alamat di situs ini; `//situs-lain` dan alamat lengkap diabaikan |
+| Unggahan raksasa | Setiap gambar maksimal 10 MB; berkas yang bukan gambar atau rusak dilewati |
+| Data/id aneh membuat server error | Id yang bukan UUID, JSON rusak, dan data yang tidak ada dijawab 400/404 dengan pesan, bukan 500 |
 
 ---
 
@@ -222,6 +226,7 @@ berjalan di latar belakang.
 | `./dev.sh` | Semua langkah di atas; `Ctrl + C` mematikan semuanya |
 | `./dev.sh db` | Langkah 1–5 saja; container tetap berjalan di latar belakang |
 | `./dev.sh admin EMAIL` | Jadikan akun EMAIL administrator |
+| `npm test` | Seluruh pengujian otomatis (lihat bagian 9) |
 | `./dev.sh status` | Status container |
 | `./dev.sh logs [postgres\|mailpit]` | 100 baris log terakhir |
 | `./dev.sh psql` | Konsol SQL ke database lokal |
@@ -245,7 +250,27 @@ tidak membuka akses ke luar.
 
 ---
 
-## 9. Bila kelak dipasang di server
+## 9. Pengujian otomatis
+
+`npm test` menjalankan `tests/run.sh`:
+
+```
+npm test
+  ├─ nyalakan Postgres + Mailpit (bila belum)
+  ├─ siapkan database accent_bali_test (terpisah dari data pengembangan) + samakan tabel
+  ├─ nyalakan website uji di port 4399 dengan folder gambar sementara
+  ├─ node --test  →  tests/unit/*.test.mjs  +  tests/e2e/*.test.mjs
+  └─ matikan website uji, hapus folder sementara (container yang tadinya mati dimatikan lagi)
+```
+
+- **Unit** (`tests/unit/`) menguji fungsi murni: syarat & hash kata sandi, slug, UUID, alamat aman.
+- **End-to-end** (`tests/e2e/`) memakai website sungguhan lewat HTTP, persis seperti browser:
+  menyimpan cookie, mengirim formulir, membaca kode OTP dari API Mailpit.
+- Setiap putaran memberi penanda unik pada datanya (email `…@example.test`, judul proyek), jadi
+  data dari putaran sebelumnya tidak mengganggu dan database uji tidak perlu dikosongkan.
+- Pengujian menolak berjalan bila `DATABASE_URL` bukan database `*_test`.
+
+## 10. Bila kelak dipasang di server
 
 Arsitektur ini tidak terikat pada layanan tertentu. Untuk server sungguhan cukup:
 - `DATABASE_URL` diarahkan ke PostgreSQL server,

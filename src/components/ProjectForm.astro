@@ -318,12 +318,14 @@ const isEdit = !!project;
       });
 
       if (!unggah.ok) {
+        // Proyek sudah tersimpan: lanjutkan di halaman ubah, supaya tombol simpan tidak
+        // membuat proyek yang sama untuk kedua kalinya.
         const galat = await unggah.json().catch(() => ({}));
-        msg.innerHTML = `<div class="alert alert-error">Proyek tersimpan, tetapi gambar gagal diunggah: ${
-          galat.error ?? 'kesalahan tidak diketahui'
-        }. Lanjutkan lewat tombol Ubah.</div>`;
-        btn.disabled = false;
-        btn.textContent = labelAwal;
+        alert(
+          `Proyek tersimpan, tetapi gambar gagal diunggah: ${galat.error ?? 'kesalahan tidak diketahui'}. ` +
+            'Anda akan dibawa ke halaman ubah proyek untuk mengunggah ulang gambarnya.',
+        );
+        location.href = `/admin/proyek/${data.id}`;
         return;
       }
     }

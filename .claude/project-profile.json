@@ -1,8 +1,8 @@
 {
-  "fingerprint": "package.json:bc0542850e58|package-lock.json:b9893851c46f|tsconfig.json:ea9b580a26eb|docker-compose.yml:e1dbf617e4e5|.claude/profile-overrides.json:bcf912ed7249",
+  "fingerprint": "package.json:c9caafa8291b|package-lock.json:b9893851c46f|tsconfig.json:ea9b580a26eb|docker-compose.yml:e1dbf617e4e5|.claude/profile-overrides.json:bcf912ed7249",
   "profile": {
     "schema_version": 1,
-    "detected_at": "2026-12-20T17:30:07.024Z",
+    "detected_at": "2026-12-20T17:46:58.127Z",
     "root": "/Users/mekari/Desktop/lab/accent-bali",
     "languages": [
       "javascript",
@@ -23,6 +23,7 @@
     "migrations": "prisma",
     "commands": {
       "build": "npm run build",
+      "test": "npm test",
       "typecheck": "npx tsc --noEmit",
       "dev": "npm run dev"
     },

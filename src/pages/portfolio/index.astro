@@ -2,11 +2,12 @@
 import MainLayout from '../../layouts/MainLayout.astro';
 import ProjectCard from '../../components/ProjectCard.astro';
 import { prisma } from '../../lib/prisma';
+import { positiveInt } from '../../lib/utils';
 
 const params = Astro.url.searchParams;
 const activeCat = params.get('kategori') ?? '';
 const q = params.get('q') ?? '';
-const page = Math.max(Number(params.get('hal') ?? '1'), 1);
+const page = positiveInt(params.get('hal'), 1);
 const perPage = 9;
 
 const where: any = { isPublished: true };

@@ -51,6 +51,7 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   `profil`, kategori).
 - `src/pages/api/[...path].ts` — forwards every `/api/*` request to the Hono app.
 - `src/pages/uploads/[...path].ts` — serves stored images; only `^[a-z0-9-]+/<uuid>.webp$` paths.
+- `src/pages/admin/kategori.astro` — category list (project counts), add, delete-when-unused.
 - `src/api/index.ts` — the whole REST API (Hono, `basePath('/api')`): session lookup middleware,
   `requireAuth`, `requireAdmin`, Zod validation, Prisma access. The endpoint table in `README.md` is
   its contract.
@@ -103,6 +104,9 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
 - **Schema changes:** edit `prisma/schema.prisma` → (hook validates and regenerates the client) →
   `./dev.sh db` (or `npx prisma db push`). `db push` drops columns with their data; say so. There are
   no migration files. A required column added to a non-empty table needs `./dev.sh reset`.
+- **API error contract:** every `:id` route runs `validId` (non-UUID → 404) after the auth guards;
+  `onError` maps malformed JSON → 400, Prisma P2025/P2023 → 404, P2002 → 409, P2003 → 400. A 500
+  means a real bug. Redirect targets (`?next=`, `?dari=`) go through `safeRedirectPath`.
 - **Projects are never deleted** (no `DELETE /api/projects/:id`); hiding is `isPublished = false`.
 - **Roles:** Guest, Registered User (`USER`), Admin (`ADMIN`) in `profiles.role`; banned accounts are
   refused by both the middleware and the API. Every new API route declares its guard explicitly.
@@ -116,14 +120,21 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
 - No CI/CD, deploy manifests or cloud infra in this repo; local Docker Compose only.
 
 ## Gates available today
-`npm run build` and `npx tsc --noEmit` (`.ts` only) are the profile gates; both at 0 errors since
-2026-12-21. `astro check` (also 0 errors) works with `@astrojs/check@0.9.4` +
-`@astrojs/language-server@2.16.16` installed `--no-save`; newer language-server versions crash on
-this Astro compiler. There is no test runner, linter or formatter.
+- `npm test` — `tests/run.sh`: Docker Postgres + Mailpit up, separate DB `accent_bali_test` (schema
+  synced, never reset — Prisma refuses `--force-reset` from AI agents; data is RUN_ID-tagged
+  instead), dev server on :4399 with a temp `UPLOAD_DIR`, then `node --test` over
+  `tests/unit/*.test.mjs` (pure functions, imports `.ts` via Node type stripping) and
+  `tests/e2e/*.test.mjs` (HTTP with cookie jar; OTP codes from the Mailpit API; fake
+  `example.test` data). 79 tests, ~7 s. Helpers refuse to run unless `DATABASE_URL` is `*_test`.
+  `npm run test:unit` needs no Docker.
+- `npm run build`, `npx tsc --noEmit` (`.ts` only) — 0 errors.
+- `astro check` — 0 errors; needs `@astrojs/check@0.9.4` + `@astrojs/language-server@2.16.16`
+  installed `--no-save` (newer language-server versions crash on this Astro compiler). The 3
+  remaining hints are false positives (variables used only inside a frontmatter `return`).
+- No linter or formatter.
 
 ## Open decisions
 - **`@astrojs/check` as a dev dependency** — would make `.astro` type-checking a standing gate.
   Owner's call (pin the versions above).
-- **Test runner** — none installed. An end-to-end flow (sign-up → OTP via Mailpit API → login → admin
-  → upload → contact → reset → ban) was verified by a throwaway script on 2026-12-21. Making it a
-  committed suite needs an ADR and a dependency check first.
+- **Login brute-force protection** — no rate limit on `/masuk` yet (OTP has attempt limits and a
+  resend cooldown). Candidate: per-email failure counter with a short lockout.

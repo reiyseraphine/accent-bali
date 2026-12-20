@@ -1,0 +1,136 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { prisma } from '../../lib/prisma';
+
+const categories = await prisma.category.findMany({
+  orderBy: { name: 'asc' },
+  include: { _count: { select: { projects: true } } },
+});
+---
+
+<AdminLayout title="Kategori">
+  <header class="page-top">
+    <p class="annot">Dashboard</p>
+    <h1 class="h-title">Kategori proyek</h1>
+    <p class="muted sub">
+      Setiap proyek wajib memiliki satu kategori. Kategori yang masih dipakai proyek tidak dapat dihapus.
+    </p>
+  </header>
+
+  <section class="panel blok">
+    <div class="panel-head"><h2 class="panel-title">Tambah kategori</h2></div>
+    <form id="formKategori" class="tambah" novalidate>
+      <div class="field">
+        <label for="namaKategori">Nama kategori</label>
+        <input id="namaKategori" name="name" class="input" placeholder="mis. Villa" autocomplete="off" />
+        <p class="field-error" id="galatKategori"></p>
+      </div>
+      <button type="submit" class="btn btn-sm">Simpan kategori</button>
+    </form>
+  </section>
+
+  <section class="panel blok">
+    <div class="panel-head"><h2 class="panel-title">Daftar kategori ({categories.length})</h2></div>
+    {categories.length > 0 ? (
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Nama</th>
+              <th scope="col">Slug</th>
+              <th scope="col">Jumlah proyek</th>
+              <th scope="col"><span class="sr-only">Aksi</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {categories.map((c) => (
+              <tr>
+                <td>{c.name}</td>
+                <td class="muted">{c.slug}</td>
+                <td>
+                  {c._count.projects > 0 ? (
+                    <a href={`/admin/proyek?kategori=${c.slug}`} class="btn-xs">{c._count.projects} proyek</a>
+                  ) : (
+                    <span class="muted">0</span>
+                  )}
+                </td>
+                <td class="aksi">
+                  {c._count.projects === 0 ? (
+                    <button type="button" class="btn-xs" data-hapus={c.id} data-nama={c.name}>Hapus</button>
+                  ) : (
+                    <span class="muted kecil">Masih dipakai</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <p class="kosong">Belum ada kategori. Tambahkan kategori pertama di atas.</p>
+    )}
+  </section>
+
+  <script>
+    const form = document.getElementById('formKategori') as HTMLFormElement;
+    const input = document.getElementById('namaKategori') as HTMLInputElement;
+    const galat = document.getElementById('galatKategori')!;
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = input.value.trim();
+      if (name.length < 2) {
+        galat.textContent = 'Nama kategori minimal 2 karakter.';
+        input.classList.add('invalid');
+        input.focus();
+        return;
+      }
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      if (res.ok) {
+        location.reload();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      galat.textContent = data.error ?? 'Gagal menyimpan kategori. Coba lagi.';
+      input.classList.add('invalid');
+    });
+
+    input.addEventListener('input', () => {
+      galat.textContent = '';
+      input.classList.remove('invalid');
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-hapus]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm(`Hapus kategori ${btn.dataset.nama}?`)) return;
+        btn.disabled = true;
+        const res = await fetch(`/api/categories/${btn.dataset.hapus}`, { method: 'DELETE' });
+        if (res.ok) {
+          location.reload();
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        alert(data.error ?? 'Gagal menghapus kategori. Coba lagi.');
+        btn.disabled = false;
+      });
+    });
+  </script>
+
+  <style>
+    .blok { margin-bottom: var(--sp-8); }
+    .tambah { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: flex-start; padding: var(--sp-6); }
+    .tambah .field { flex: 1 1 16rem; margin: 0; }
+    .tambah .btn { margin-top: 1.9rem; }
+    .aksi { text-align: right; }
+    .kecil { font-size: 0.85rem; }
+    .kosong { padding: var(--sp-6); }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
+  </style>
+</AdminLayout>

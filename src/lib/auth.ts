@@ -73,3 +73,15 @@ export function dummyPasswordHash(): Promise<string> {
   dummyHash ??= hashPassword(randomBytes(16).toString('hex'));
   return dummyHash;
 }
+
+/**
+ * Alamat tujuan setelah masuk (`?next=`) atau tombol kembali (`?dari=`) hanya boleh berupa path
+ * di situs ini. `//situs-lain`, `/\situs-lain` dan alamat lengkap ditolak (open redirect).
+ */
+export function safeRedirectPath(value: string | null | undefined, fallback = '/'): string {
+  if (!value || !value.startsWith('/')) return fallback;
+  // Browser mengabaikan tab/baris baru dan menganggap "\" sama dengan "/".
+  const cleaned = value.replace(/[\t\n\r]/g, '');
+  if (cleaned.startsWith('//') || cleaned.startsWith('/\\')) return fallback;
+  return value;
+}

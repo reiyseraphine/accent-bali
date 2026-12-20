@@ -1,1 +1,22 @@
 node_modules
+
+# Secrets — never commit (SETUP.md relies on this)
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+
+# Claude Code: personal settings and harness runtime (journals in .claude/backlog/runs/*.md ARE tracked)
+.claude/settings.local.json
+.claude/sessions/
+.claude/worktrees/
+.claude/**/*.pre-*
+.claude-harness-result.json
+.dev-logs/
+.claude/backlog/runs/.supervisor*
+.claude/backlog/runs/.builder.pid
+.claude/backlog/runs/*-builder.log
+.claude/backlog/runs/*-supervisor.log
+.claude/backlog/runs/sessions/

@@ -1,0 +1,36 @@
+{
+  "fingerprint": "package.json:1a4d1d3551ee|package-lock.json:bd90652eb44e|tsconfig.json:ea9b580a26eb|docker-compose.yml:09f7108c5060|.claude/profile-overrides.json:6613adc00732",
+  "profile": {
+    "schema_version": 1,
+    "detected_at": "2026-12-20T17:08:40.543Z",
+    "root": "/Users/mekari/Desktop/lab/accent-bali",
+    "languages": [
+      "javascript",
+      "typescript"
+    ],
+    "packageManagers": {
+      "js": "npm"
+    },
+    "frameworks": [
+      "astro",
+      "hono"
+    ],
+    "monorepo": false,
+    "docker": {
+      "composeFile": "docker-compose.yml",
+      "dockerfile": false
+    },
+    "migrations": "prisma",
+    "commands": {
+      "build": "npm run build",
+      "typecheck": "npx tsc --noEmit",
+      "dev": "npm run dev"
+    },
+    "notes": [
+      "js package manager: npm (lockfile)",
+      "profile-overrides.json applied"
+    ],
+    "primary": "typescript",
+    "_readme": "Single Astro 5 SSR app with Hono, Prisma and a local Docker Postgres (docker-compose.yml, ./dev.sh); Supabase only for Auth and Storage. npm. Only build and dev scripts exist; typecheck (npx tsc --noEmit) covers .ts files, not .astro. No test, lint or format command. Bare ./dev.sh is a foreground server (DB + app); ./dev.sh db starts and syncs the DB only."
+  }
+}

@@ -88,11 +88,33 @@ git config --global user.email "email-anda@contoh.com"
 
 ---
 
+### Langkah 1.4 — Pasang Docker Desktop
+
+Database dijalankan di laptop Anda sendiri, di dalam Docker.
+
+```bash
+brew install --cask docker
+```
+
+Buka aplikasi **Docker** dari Launchpad, setujui izin yang diminta, lalu tunggu sampai ikon paus di
+menu bar berhenti bergerak. Periksa:
+
+```bash
+docker compose version
+```
+
+> Docker Desktop harus **sedang berjalan** setiap kali Anda mengerjakan project ini.
+
+---
+
 ## Bagian 2 — Menyiapkan layanan online
 
 Tiga layanan ini gratis dan tidak memerlukan kartu kredit.
 
-### Langkah 2.1 — Buat proyek Supabase (database + login + penyimpanan gambar)
+### Langkah 2.1 — Buat proyek Supabase (login + penyimpanan gambar)
+
+> Database **tidak** memakai Supabase lagi — database berjalan lokal di Docker (Langkah 3.4).
+> Supabase hanya dipakai untuk login (Auth) dan penyimpanan gambar (Storage).
 
 1. Buka [supabase.com](https://supabase.com) → **Start your project** → daftar dengan akun GitHub atau email.
 2. Klik **New Project**.
@@ -113,16 +135,6 @@ Masuk ke **Project Settings** (ikon gerigi) → **API**. Catat tiga nilai beriku
 | `service_role` key (klik *Reveal*) | `SUPABASE_SERVICE_ROLE_KEY` |
 
 > `service_role` adalah kunci rahasia dengan akses penuh. Jangan pernah dibagikan atau diunggah ke GitHub.
-
-**Ambil alamat database:**
-
-Masuk ke **Project Settings** → **Database** → bagian **Connection string** → pilih tab **URI**.
-
-Anda butuh dua bentuk:
-- **Transaction pooler** (port `6543`) → untuk `DATABASE_URL`
-- **Session pooler / Direct connection** (port `5432`) → untuk `DIRECT_URL`
-
-Ganti bagian `[YOUR-PASSWORD]` pada kedua alamat itu dengan kata sandi database yang Anda buat di langkah 3.
 
 **Buat tempat penyimpanan gambar:**
 
@@ -225,8 +237,12 @@ code .
 Di VS Code, buka berkas `.env` dan isi dengan nilai yang Anda catat tadi:
 
 ```env
-DATABASE_URL="postgresql://postgres.abcdefgh:KataSandiAnda@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
-DIRECT_URL="postgresql://postgres.abcdefgh:KataSandiAnda@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
+# Bagian database sudah terisi untuk Docker lokal — biarkan apa adanya.
+POSTGRES_USER="accent"
+POSTGRES_PASSWORD="accent_dev"
+POSTGRES_DB="accent_bali"
+POSTGRES_PORT="5433"
+DATABASE_URL="postgresql://accent:accent_dev@localhost:5433/accent_bali?schema=public"
 
 PUBLIC_SUPABASE_URL="https://abcdefgh.supabase.co"
 PUBLIC_SUPABASE_ANON_KEY="eyJhbGciOi..."
@@ -243,32 +259,48 @@ Simpan dengan `Cmd + S`.
 
 ---
 
-### Langkah 3.4 — Buat tabel di database
+### Langkah 3.4 — Nyalakan database dan website sekaligus
+
+Pastikan Docker Desktop sudah berjalan, lalu:
 
 ```bash
-npx prisma generate
+./dev.sh
 ```
 
-```bash
-npx prisma db push
-```
+Satu perintah ini:
+1. menyalakan PostgreSQL di Docker (alamat `localhost:5433`) dan menunggu sampai siap,
+2. membaca `prisma/schema.prisma` dan membuat/menyamakan seluruh tabel
+   (muncul `Your database is now in sync with your Prisma schema.`),
+3. menjalankan website (`npm run dev`) di **http://localhost:4321**.
 
-Perintah kedua membaca `prisma/schema.prisma` dan membuat seluruh tabel di Supabase. Jika berhasil, muncul `Your database is now in sync with your Prisma schema.`
+Tekan **`Ctrl + C`** untuk mematikan **website dan database sekaligus**. Data di database tetap
+tersimpan dan muncul lagi saat `./dev.sh` dijalankan berikutnya.
+
+Perintah lain dari `./dev.sh`:
+
+| Perintah | Kegunaan |
+|---|---|
+| `./dev.sh` | Nyalakan database + samakan tabel + jalankan website; `Ctrl + C` mematikan semuanya |
+| `./dev.sh db` | Hanya nyalakan database (tetap berjalan di latar belakang) |
+| `./dev.sh status` | Cek apakah database berjalan |
+| `./dev.sh logs` | Lihat log database |
+| `./dev.sh psql` | Buka konsol SQL |
+| `./dev.sh down` | Matikan database (data tetap tersimpan) |
+| `./dev.sh reset` | **Hapus semua data** lalu mulai dari database kosong |
 
 > Database sengaja dibiarkan **kosong** — tidak ada kategori, proyek, atau akun bawaan.
 > Semua isi website adalah data yang Anda masukkan sendiri lewat dashboard admin.
 
 ---
 
-### Langkah 3.5 — Jalankan website
+### Langkah 3.5 — Buka website
 
-```bash
-npm run dev
-```
+Setelah `./dev.sh` menampilkan alamat `http://localhost:4321`, buka alamat itu di browser.
 
-Buka browser ke **http://localhost:4321**
+Website sudah hidup. Untuk menghentikannya, tekan `Ctrl + C` di Terminal tempat `./dev.sh` berjalan.
 
-Website sudah hidup. Untuk menghentikannya, tekan `Ctrl + C` di Terminal.
+> Ingin menjalankan website saja tanpa skrip? Nyalakan database dengan `./dev.sh db`, lalu
+> `npm run dev`. Matikan database dengan `./dev.sh down`.
 
 ---
 
@@ -277,8 +309,9 @@ Website sudah hidup. Untuk menghentikannya, tekan `Ctrl + C` di Terminal.
 Ini langkah terakhir dan penting — tanpa ini Anda tidak bisa masuk ke dashboard.
 
 1. Di website, buka **Daftar** → isi nama, email, kata sandi → **Buat akun**.
-2. Buka dashboard Supabase → menu **Table Editor** → pilih tabel **`profiles`**.
-3. Cari baris dengan email Anda → klik kolom **`role`** → ubah dari `USER` menjadi `ADMIN` → simpan.
+2. Di Terminal baru jalankan `npm run db:studio` — Prisma Studio terbuka di browser.
+3. Pilih tabel **`Profile`** → cari baris dengan email Anda → klik kolom **`role`** → ubah dari
+   `USER` menjadi `ADMIN` → **Save 1 change**.
 4. Kembali ke website, keluar lalu masuk lagi.
 
 Setelah masuk, administrator **langsung diarahkan ke dashboard** di
@@ -297,18 +330,21 @@ Bila ingin akun itu langsung bisa masuk, centang **Auto Confirm User** saat memb
 
 ## Alur kerja harian
 
-Setiap kali ingin melanjutkan mengerjakan:
+Setiap kali ingin melanjutkan mengerjakan (Docker Desktop sudah berjalan):
 
 ```bash
 cd ~/Documents/accent-bali
-npm run dev
+./dev.sh
 ```
+
+Selesai bekerja: tekan `Ctrl + C`.
 
 Perintah lain yang berguna:
 
 | Perintah | Kegunaan |
 |---|---|
-| `npm run dev` | Jalankan website di mode pengembangan |
+| `./dev.sh` | Nyalakan database + website; `Ctrl + C` mematikan semuanya |
+| `npm run dev` | Jalankan website saja (database harus sudah menyala: `./dev.sh db`) |
 | `npm run build` | Build untuk produksi |
 | `npm run db:studio` | Buka Prisma Studio — lihat & edit isi database lewat browser |
 | `npm run db:push` | Terapkan perubahan `schema.prisma` ke database |
@@ -352,11 +388,20 @@ Jalankan `eval "$(/opt/homebrew/bin/brew shellenv)"`, lalu tutup dan buka ulang 
 **`command not found: npm`**
 Node belum masuk PATH. Jalankan `source ~/.zshrc`, lalu periksa dengan `node -v`.
 
-**`Can't reach database server` saat `prisma db push`**
-Periksa `DATABASE_URL` dan `DIRECT_URL` di `.env`. Penyebab paling umum: `[YOUR-PASSWORD]` belum diganti dengan kata sandi asli, atau ada spasi tersisip di dalam tanda kutip.
+**`Can't reach database server`**
+Database belum menyala. Buka Docker Desktop, lalu jalankan `./dev.sh`. Periksa juga
+`DATABASE_URL` di `.env` sama dengan contoh di `.env.example`.
 
-**Error `prepared statement already exists`**
-Pastikan `DATABASE_URL` memakai port `6543` dan diakhiri `?pgbouncer=true`.
+**`Docker belum berjalan` saat `./dev.sh`**
+Buka aplikasi Docker Desktop, tunggu ikon paus berhenti bergerak, lalu ulangi.
+
+**Port 5433 sudah dipakai**
+Ganti `POSTGRES_PORT` di `.env` (mis. `5434`) dan angka port yang sama di `DATABASE_URL`, lalu
+jalankan `./dev.sh down` dan `./dev.sh`.
+
+**Website menampilkan error `supabaseUrl is required`**
+Kunci Supabase di `.env` masih kosong. Isi `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY` dan
+`SUPABASE_SERVICE_ROLE_KEY` (Langkah 2.1 dan 3.3), lalu jalankan ulang `./dev.sh`.
 
 **Gambar gagal diunggah**
 Periksa bucket Supabase bernama persis `portfolio` dan statusnya **Public**. Periksa juga `SUPABASE_SERVICE_ROLE_KEY` sudah terisi.
@@ -371,7 +416,7 @@ Keluar lalu masuk kembali. Peran dibaca saat sesi dibuat.
 Jalankan `npm run dev -- --port 3000`, lalu buka `http://localhost:3000`.
 
 **Halaman error setelah mengubah `schema.prisma`**
-Jalankan `npx prisma generate` lalu `npx prisma db push`, kemudian nyalakan ulang `npm run dev`.
+Matikan dengan `Ctrl + C`, lalu jalankan `./dev.sh` lagi — tabel disamakan dan Prisma Client dibuat ulang otomatis.
 
 **Kode verifikasi selalu ditolak**
 Template email Supabase masih mengirim tautan. Ubah template **Confirm signup** dan
@@ -379,8 +424,8 @@ Template email Supabase masih mengirim tautan. Ubah template **Confirm signup** 
 
 **Menambah user manual di Supabase lalu website error**
 Sudah tidak terjadi lagi: profil dibuat otomatis. Bila tetap bermasalah, periksa apakah
-tabel `profiles` sudah ada dengan menjalankan `npx prisma db push`.
+tabel `profiles` sudah ada dengan menjalankan `./dev.sh`.
 
 **Akun terlanjur dibekukan (banned) dan ingin dibuka**
 Buka dashboard admin → **Pengguna** → klik nama pengguna → **Aktifkan kembali**.
-Bisa juga lewat Supabase Table Editor: tabel `profiles`, ubah `is_banned` menjadi `false`.
+Bisa juga lewat `npm run db:studio`: tabel `Profile`, ubah `isBanned` menjadi `false`.

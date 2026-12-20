@@ -4,6 +4,7 @@ Tugas Akhir S1 Sistem Informasi, ITB STIKOM Bali.
 Putu Merry Suryaputri (220030386).
 
 > **Baru pertama kali memasang?** Ikuti [SETUP.md](./SETUP.md) — panduan lengkap dari nol untuk MacBook Air M1.
+> Penjelasan arsitektur sistem ada di [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Teknologi
 
@@ -12,7 +13,7 @@ Putu Merry Suryaputri (220030386).
 | Frontend | Astro 5 (server-first rendering) |
 | Backend API | Hono 4 |
 | ORM | Prisma 6 |
-| Database | PostgreSQL (Supabase) |
+| Database | PostgreSQL 16 lokal di Docker (`docker-compose.yml`, `./dev.sh`) |
 | Autentikasi | Supabase Auth |
 | Penyimpanan berkas | Supabase Storage |
 | Optimasi gambar | Sharp (konversi ke WebP) |
@@ -23,6 +24,10 @@ Putu Merry Suryaputri (220030386).
 
 ```
 accent-bali/
+├── docker-compose.yml       Container PostgreSQL lokal
+├── dev.sh                   Nyalakan database + website dalam satu perintah (lihat "Perintah")
+├── ARCHITECTURE.md          Penjelasan arsitektur sistem
+├── .env.example             Templat konfigurasi (disalin ke .env)
 ├── prisma/
 │   └── schema.prisma        Struktur database — dasar ERD di laporan
 ├── src/
@@ -119,7 +124,11 @@ Semua di bawah prefiks `/api`.
 ## Perintah
 
 ```bash
-npm run dev        # jalankan mode pengembangan (localhost:4321)
+./dev.sh           # nyalakan PostgreSQL (Docker) + samakan tabel + jalankan website (localhost:4321)
+                   # Ctrl+C mematikan website DAN database; data tetap tersimpan
+./dev.sh db        # hanya nyalakan database di latar belakang (./dev.sh down untuk mematikan)
+./dev.sh reset     # HAPUS semua data database lokal, mulai dari kosong
+npm run dev        # jalankan website saja (database harus sudah menyala)
 npm run build      # build produksi
 npm run preview    # jalankan hasil build
 npm run db:push    # terapkan schema.prisma ke database
@@ -127,8 +136,8 @@ npm run db:studio  # lihat & edit isi database di browser
 npm run db:generate # buat ulang Prisma Client setelah schema berubah
 ```
 
-> Setelah mengubah `schema.prisma`, jalankan `npm run db:push` lalu
-> `npm run db:generate` sebelum `npm run dev`.
+> Setelah mengubah `schema.prisma`, jalankan `./dev.sh` (sama dengan `db:push` +
+> `db:generate`) sebelum `npm run dev`.
 
 ## Catatan untuk penulisan laporan
 

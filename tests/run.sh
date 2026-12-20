@@ -57,6 +57,10 @@ UPLOAD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/accent-bali-test-uploads.XXXXXX")
 LOG=$(mktemp "${TMPDIR:-/tmp}/accent-bali-test-server.XXXXXX")
 export UPLOAD_DIR RUN_ID
 export CONTACT_TO_EMAIL="admin-${RUN_ID}@example.test"
+# Email uji SELALU ke Mailpit, walaupun .env diarahkan ke penyedia sungguhan (mis. Resend):
+# nilai di sini mengalahkan .env, jadi tidak ada email uji yang benar-benar terkirim.
+export SMTP_HOST="localhost" SMTP_PORT="$(env_value MAILPIT_SMTP_PORT 1025)" SMTP_SECURE="false"
+export SMTP_USER="" SMTP_PASS="" MAIL_FROM="Accent Bali Uji <no-reply@example.test>"
 export BASE_URL="http://127.0.0.1:${TEST_PORT}"
 
 cleanup() {

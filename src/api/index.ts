@@ -366,14 +366,24 @@ app.get('/reviews', requireAuth, requireAdmin, async (c) => {
   const status = c.req.query('status');
   const parsedStatus = z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional().safeParse(status || undefined);
   if (!parsedStatus.success) return c.json({ error: 'Status tidak valid.' }, 400);
-  const reviews = await prisma.review.findMany({
-    where: parsedStatus.data ? { status: parsedStatus.data } : {},
-    include: {
-      author: { select: { fullName: true, email: true } },
-      project: { select: { title: true, slug: true } },
-    },
-    orderBy: { createdAt: 'desc' },
-  });
+  // Bisa ribuan baris: dibatasi per halaman. Jumlah total dikirim di header X-Total-Count.
+  const take = Math.min(positiveInt(c.req.query('limit'), 50), 200);
+  const page = positiveInt(c.req.query('page'), 1);
+  const where = parsedStatus.data ? { status: parsedStatus.data } : {};
+  const [reviews, total] = await Promise.all([
+    prisma.review.findMany({
+      where,
+      include: {
+        author: { select: { fullName: true, email: true } },
+        project: { select: { title: true, slug: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * take,
+      take,
+    }),
+    prisma.review.count({ where }),
+  ]);
+  c.header('X-Total-Count', String(total));
   return c.json(reviews);
 });
 

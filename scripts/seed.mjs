@@ -1,15 +1,16 @@
-// Seeder: mengisi database dan MinIO yang baru dibuat oleh ./dev.sh.
+// Seeder: mengisi database dan MinIO yang baru dibuat oleh ./dev.sh dengan data yang terasa
+// seperti website sungguhan yang sudah lama berjalan.
 //
 //   node --env-file=.env scripts/seed.mjs
 //
-// Sumber data: folder ./temp (ekspor tabel lama, tidak masuk Git). Penyesuaian yang dilakukan:
-//   - Semua email diubah ke domain example.test; pengirim pesan yang bukan akun contoh "anonim"
-//     diganti identitas fiktif dan nomor teleponnya dihapus (tidak ada data pribadi asli).
-//   - Semua akun aktif (email terverifikasi) dengan kata sandi contoh yang sama.
-//   - Ditambah satu akun administrator, karena database selalu mulai dari kosong.
-//   - Gambar proyek lama tidak tersedia lagi: setiap proyek diberi 3 gambar sementara
-//     (placeholder) yang dibuat otomatis dan disimpan ke MinIO.
-//   - Ulasan/pesan yang menunjuk akun atau proyek yang tidak ada ikut disesuaikan.
+// Isi (selalu sama setiap dijalankan — angka acak memakai seed tetap):
+//   - Data dasar dari ./temp (ekspor tabel lama, tidak masuk Git): 4 kategori, 7 proyek asli,
+//     akun contoh "anonim", ulasan, dan pesan. Semua email diubah ke domain example.test dan
+//     pengirim yang bukan akun contoh diganti identitas fiktif (tidak ada data pribadi asli).
+//   - Data sintetis tambahan (scripts/seed-fixtures.mjs) sampai total 120 proyek, setiap proyek
+//     tepat 100 ulasan dari 100 akun berbeda, ±400 akun tambahan, dan 200 pesan kontak tambahan.
+//   - Gambar sementara di MinIO: setiap proyek 1 sampul bertuliskan judulnya + 3–7 foto galeri.
+//   - Akun administrator admin@example.test / Admin12345 (database selalu mulai kosong).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -18,17 +19,31 @@ import sharp from 'sharp';
 import pkg from '@prisma/client';
 import { hashPassword } from '../src/lib/auth.ts';
 import { createStorage } from '../src/lib/storage.ts';
+import {
+  createRandom, generateMessage, generateProjects, generateReview, generateUsers,
+} from './seed-fixtures.mjs';
 
 const { PrismaClient } = pkg;
 const prisma = new PrismaClient();
 const storage = createStorage(process.env);
+const rand = createRandom();
 
 const TEMP = path.resolve('temp');
 const ADMIN = { email: 'admin@example.test', password: 'Admin12345', name: 'Administrator' };
 const USER_PASSWORD = 'Pengguna123';
-const IMAGES_PER_PROJECT = 3;
-const PALETTE = ['#4f5d47', '#8a6d3b', '#6b4f3f', '#3f5560', '#7a5c58', '#55613f', '#5e4b6b'];
+const TARGET_PROJECTS = 120;
+const REVIEWS_PER_PROJECT = 100;
+const EXTRA_USERS = 400;
+const EXTRA_MESSAGES = 200;
+const GALLERY_MIN = 3;
+const GALLERY_MAX = 7;
+const UPLOAD_CONCURRENCY = 16;
+const SINCE = new Date('2023-01-01T00:00:00Z');
+const NOW = new Date();
+const DEFAULT_CATEGORIES = ['Rumah', 'Villa', 'Komersial', 'Interior'];
+const PALETTE = ['#4f5d47', '#8a6d3b', '#6b4f3f', '#3f5560', '#7a5c58', '#55613f', '#5e4b6b', '#3d5a4f'];
 
+const started = Date.now();
 const log = (msg) => process.stdout.write(`seed: ${msg}\n`);
 
 async function readRows(name) {
@@ -38,6 +53,7 @@ async function readRows(name) {
 }
 
 const date = (v) => (v ? new Date(v) : new Date());
+const after = (start) => rand.date(start > NOW ? NOW : start, NOW);
 
 /** Email contoh dari ekspor (anonimN@…) → anonimN@example.test; lainnya → null (diganti fiktif). */
 function exampleEmail(email) {
@@ -48,18 +64,38 @@ function exampleEmail(email) {
 const escapeXml = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
 
-/** Gambar sementara 1600×1000 berisi judul proyek, sebagai WebP. */
-async function placeholder(title, index, total, color) {
-  const svg = `
+function placeholderSvg(color, title, subtitle) {
+  return `
     <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
       <rect width="1600" height="1000" fill="${color}"/>
       <rect x="60" y="60" width="1480" height="880" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="4"/>
       <text x="800" y="480" text-anchor="middle" font-family="Helvetica, Arial, sans-serif"
-            font-size="88" font-weight="300" fill="#ffffff">${escapeXml(title.trim())}</text>
+            font-size="80" font-weight="300" fill="#ffffff">${escapeXml(title)}</text>
       <text x="800" y="580" text-anchor="middle" font-family="Helvetica, Arial, sans-serif"
-            font-size="40" fill="#ffffff" fill-opacity=".75">Gambar sementara · ${index}/${total}</text>
+            font-size="40" fill="#ffffff" fill-opacity=".75">${escapeXml(subtitle)}</text>
     </svg>`;
-  return sharp(Buffer.from(svg)).webp({ quality: 80 }).toBuffer();
+}
+
+const render = (svg) => sharp(Buffer.from(svg)).webp({ quality: 78 }).toBuffer();
+
+/** Jalankan `fn` untuk setiap item dengan paling banyak `limit` sekaligus. */
+async function inPool(items, limit, fn) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      await fn(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/** createMany dalam potongan, supaya satu perintah SQL tidak terlalu besar. */
+async function createInChunks(model, rows, size = 1000) {
+  for (let i = 0; i < rows.length; i += size) {
+    await model.createMany({ data: rows.slice(i, i + size), skipDuplicates: true });
+  }
 }
 
 async function main() {
@@ -68,51 +104,52 @@ async function main() {
     return;
   }
 
-  const [categories, projects, profiles, reviews, messages] = await Promise.all(
+  const [tempCategories, tempProjects, tempProfiles, tempReviews, tempMessages] = await Promise.all(
     ['categories', 'projects', 'profiles', 'reviews', 'contact_messages'].map(readRows),
   );
-  if (categories.length === 0) log('folder ./temp kosong atau tidak ada — hanya akun administrator yang dibuat.');
+  if (tempCategories.length === 0) log('folder ./temp kosong atau tidak ada — semua data dibuat sintetis.');
 
-  // ── Akun ──
+  // ── Akun ───────────────────────────────────────────────────────────────────
   const [adminHash, userHash] = await Promise.all([hashPassword(ADMIN.password), hashPassword(USER_PASSWORD)]);
   const admin = await prisma.profile.create({
-    data: {
-      email: ADMIN.email,
-      fullName: ADMIN.name,
-      passwordHash: adminHash,
-      role: 'ADMIN',
-      emailVerifiedAt: new Date(),
-    },
+    data: { email: ADMIN.email, fullName: ADMIN.name, passwordHash: adminHash, role: 'ADMIN', emailVerifiedAt: SINCE, createdAt: SINCE },
   });
 
-  const users = profiles
+  const baseUsers = tempProfiles
     .map((p) => ({ ...p, email: exampleEmail(p.email) }))
-    .filter((p) => p.email);
-  await prisma.profile.createMany({
-    data: users.map((p) => ({
+    .filter((p) => p.email)
+    .map((p) => ({
       id: p.id,
       email: p.email,
       fullName: p.full_name,
-      passwordHash: userHash,
-      role: p.role === 'ADMIN' ? 'ADMIN' : 'USER',
       isBanned: Boolean(p.is_banned),
       bannedAt: p.banned_at ? date(p.banned_at) : null,
-      emailVerifiedAt: date(p.created_at),
       createdAt: date(p.created_at),
       updatedAt: date(p.updated_at),
-    })),
+    }));
+  const extraUsers = generateUsers(rand, EXTRA_USERS, { from: SINCE, to: NOW }).map((u) => {
+    const banned = rand.next() < 0.02;
+    return { id: randomUUID(), ...u, isBanned: banned, bannedAt: banned ? after(u.createdAt) : null, updatedAt: u.createdAt };
   });
-  const userIds = new Set(users.map((p) => p.id));
-  log(`akun: 1 administrator + ${users.length} pengguna`);
+  const users = [...baseUsers, ...extraUsers];
+  await createInChunks(
+    prisma.profile,
+    users.map((u) => ({ ...u, passwordHash: userHash, role: 'USER', emailVerifiedAt: u.createdAt })),
+  );
+  const userById = new Map(users.map((u) => [u.id, u]));
+  log(`akun: 1 administrator + ${users.length} pengguna (${users.filter((u) => u.isBanned).length} dibekukan)`);
 
-  // ── Kategori & proyek ──
-  await prisma.category.createMany({
-    data: categories.map((c) => ({ id: c.id, name: c.name.trim(), slug: c.slug, createdAt: date(c.created_at) })),
-  });
+  // ── Kategori ───────────────────────────────────────────────────────────────
+  const categories = tempCategories.length
+    ? tempCategories.map((c) => ({ id: c.id, name: c.name.trim(), slug: c.slug, createdAt: date(c.created_at) }))
+    : DEFAULT_CATEGORIES.map((name) => ({ id: randomUUID(), name, slug: name.toLowerCase(), createdAt: SINCE }));
+  await prisma.category.createMany({ data: categories });
+
+  // ── Proyek: asli dari temp + sintetis sampai TARGET_PROJECTS ────────────────
   const categoryIds = new Set(categories.map((c) => c.id));
-  const validProjects = projects.filter((p) => categoryIds.has(p.category_id));
-  await prisma.project.createMany({
-    data: validProjects.map((p) => ({
+  const baseProjects = tempProjects
+    .filter((p) => categoryIds.has(p.category_id))
+    .map((p) => ({
       id: p.id,
       title: p.title.trim(),
       slug: p.slug,
@@ -122,38 +159,54 @@ async function main() {
       clientName: p.client_name,
       isPublished: Boolean(p.is_published),
       categoryId: p.category_id,
-      authorId: admin.id,
       createdAt: date(p.created_at),
       updatedAt: date(p.updated_at),
-    })),
-  });
-  log(`kategori: ${categories.length}, proyek: ${validProjects.length}`);
+    }));
+  const extraProjects = generateProjects(rand, Math.max(0, TARGET_PROJECTS - baseProjects.length), categories, {
+    from: SINCE,
+    to: NOW,
+    takenSlugs: baseProjects.map((p) => p.slug),
+  }).map((p) => ({ id: randomUUID(), ...p, updatedAt: p.createdAt }));
+  const projects = [...baseProjects, ...extraProjects];
+  await createInChunks(prisma.project, projects.map((p) => ({ ...p, authorId: admin.id })));
+  log(`kategori: ${categories.length}, proyek: ${projects.length} (${projects.filter((p) => !p.isPublished).length} draf)`);
 
-  // ── Gambar sementara di MinIO ──
-  let imageCount = 0;
-  for (const [i, p] of validProjects.entries()) {
-    const color = PALETTE[i % PALETTE.length];
-    const urls = [];
-    for (let n = 1; n <= IMAGES_PER_PROJECT; n += 1) {
-      const key = `projects/${randomUUID()}.webp`;
-      await storage.put(key, await placeholder(p.title, n, IMAGES_PER_PROJECT, color), 'image/webp');
-      urls.push(`/uploads/${key}`);
-    }
-    await prisma.projectImage.createMany({
-      data: urls.map((url, sortOrder) => ({ projectId: p.id, url, sortOrder, caption: 'Gambar sementara' })),
-    });
-    await prisma.project.update({ where: { id: p.id }, data: { coverUrl: urls[0] } });
-    imageCount += urls.length;
-  }
-  log(`gambar sementara: ${imageCount} (bucket MinIO "${storage.bucket}")`);
-
-  // ── Ulasan ──
-  const projectIds = new Set(validProjects.map((p) => p.id));
-  const validReviews = reviews.filter(
-    (r) => userIds.has(r.author_id) && projectIds.has(r.project_id) && r.rating >= 1 && r.rating <= 5,
+  // ── Gambar sementara di MinIO ──────────────────────────────────────────────
+  // Foto galeri dirender sekali lalu diunggah sebagai berkas terpisah per proyek
+  // (menghapus gambar satu proyek tidak memengaruhi proyek lain).
+  const gallery = await Promise.all(
+    PALETTE.map((color, i) => render(placeholderSvg(color, `Foto galeri ${i + 1}`, 'Gambar sementara'))),
   );
-  await prisma.review.createMany({
-    data: validReviews.map((r) => ({
+  const uploads = [];
+  const imageRows = [];
+  const covers = new Map();
+  for (const [i, p] of projects.entries()) {
+    const count = rand.int(GALLERY_MIN, GALLERY_MAX);
+    const coverKey = `projects/${randomUUID()}.webp`;
+    uploads.push({ key: coverKey, cover: { title: p.title, color: PALETTE[i % PALETTE.length] } });
+    imageRows.push({ projectId: p.id, url: `/uploads/${coverKey}`, sortOrder: 0, caption: 'Sampul sementara' });
+    covers.set(p.id, `/uploads/${coverKey}`);
+    for (let n = 1; n <= count; n += 1) {
+      const key = `projects/${randomUUID()}.webp`;
+      uploads.push({ key, data: gallery[rand.int(0, gallery.length - 1)] });
+      imageRows.push({ projectId: p.id, url: `/uploads/${key}`, sortOrder: n, caption: 'Gambar sementara' });
+    }
+  }
+  await inPool(uploads, UPLOAD_CONCURRENCY, async (u) => {
+    const data = u.data ?? (await render(placeholderSvg(u.cover.color, u.cover.title, 'Gambar sementara')));
+    await storage.put(u.key, data, 'image/webp');
+  });
+  await createInChunks(prisma.projectImage, imageRows);
+  await Promise.all(
+    [...covers].map(([id, coverUrl]) => prisma.project.update({ where: { id }, data: { coverUrl } })),
+  );
+  log(`gambar sementara: ${uploads.length} berkas di MinIO (bucket "${storage.bucket}")`);
+
+  // ── Ulasan: tepat REVIEWS_PER_PROJECT per proyek, dari akun berbeda ─────────
+  const projectById = new Map(projects.map((p) => [p.id, p]));
+  const reviews = tempReviews
+    .filter((r) => userById.has(r.author_id) && projectById.has(r.project_id) && r.rating >= 1 && r.rating <= 5)
+    .map((r) => ({
       id: r.id,
       rating: r.rating,
       comment: r.comment,
@@ -162,35 +215,62 @@ async function main() {
       authorId: r.author_id,
       createdAt: date(r.created_at),
       updatedAt: date(r.updated_at),
-    })),
-    skipDuplicates: true,
-  });
-  log(`ulasan: ${validReviews.length} (dilewati ${reviews.length - validReviews.length} yang akun/proyeknya tidak ada)`);
+    }));
+  const userIds = users.map((u) => u.id);
+  for (const p of projects) {
+    const existing = reviews.filter((r) => r.projectId === p.id);
+    const reviewed = new Set(existing.map((r) => r.authorId));
+    const needed = Math.max(0, REVIEWS_PER_PROJECT - existing.length);
+    const authors = rand.sample(userIds.filter((id) => !reviewed.has(id)), needed);
+    for (const authorId of authors) {
+      const createdAt = after(p.createdAt > userById.get(authorId).createdAt ? p.createdAt : userById.get(authorId).createdAt);
+      reviews.push({ id: randomUUID(), ...generateReview(rand), projectId: p.id, authorId, createdAt, updatedAt: createdAt });
+    }
+  }
+  await createInChunks(prisma.review, reviews);
+  const byStatus = (s) => reviews.filter((r) => r.status === s).length;
+  log(`ulasan: ${reviews.length} (${byStatus('APPROVED')} disetujui, ${byStatus('PENDING')} menunggu, ${byStatus('REJECTED')} ditolak)`);
 
-  // ── Pesan kontak ──
+  // ── Pesan kontak ───────────────────────────────────────────────────────────
   let anonymized = 0;
-  await prisma.contactMessage.createMany({
-    data: messages.map((m, i) => {
-      const email = exampleEmail(m.email);
-      if (!email) anonymized += 1;
-      return {
-        id: m.id,
-        name: email ? m.name : `Pengunjung ${i + 1}`,
-        email: email ?? `pengunjung-${i + 1}@example.test`,
-        phone: email ? m.phone : null,
-        subject: m.subject,
-        message: m.message,
-        isRead: Boolean(m.is_read),
-        authorId: userIds.has(m.author_id) ? m.author_id : null,
-        createdAt: date(m.created_at),
-      };
-    }),
+  const messages = tempMessages.map((m, i) => {
+    const email = exampleEmail(m.email);
+    if (!email) anonymized += 1;
+    return {
+      id: m.id,
+      name: email ? m.name : `Pengunjung ${i + 1}`,
+      email: email ?? `pengunjung-${i + 1}@example.test`,
+      phone: email ? m.phone : null,
+      subject: m.subject,
+      message: m.message,
+      isRead: Boolean(m.is_read),
+      authorId: userById.has(m.author_id) ? m.author_id : null,
+      createdAt: date(m.created_at),
+    };
   });
-  log(`pesan kontak: ${messages.length} (${anonymized} pengirim diganti identitas fiktif)`);
+  const projectTitles = projects.filter((p) => p.isPublished).map((p) => p.title);
+  const activeUsers = users.filter((u) => !u.isBanned);
+  for (let i = 0; i < EXTRA_MESSAGES; i += 1) {
+    const author = rand.pick(activeUsers);
+    const createdAt = after(author.createdAt);
+    messages.push({
+      id: randomUUID(),
+      name: author.fullName,
+      email: author.email,
+      phone: null,
+      ...generateMessage(rand, { projectTitles }),
+      // Pesan lama kebanyakan sudah dibaca; yang baru sebagian besar belum.
+      isRead: NOW.getTime() - createdAt.getTime() > 1000 * 60 * 60 * 24 * 30 ? rand.next() < 0.9 : rand.next() < 0.3,
+      authorId: author.id,
+      createdAt,
+    });
+  }
+  await createInChunks(prisma.contactMessage, messages);
+  log(`pesan kontak: ${messages.length} (${messages.filter((m) => !m.isRead).length} belum dibaca; ${anonymized} pengirim diganti identitas fiktif)`);
 
-  log('selesai. Akun untuk mencoba (hanya lokal):');
+  log(`selesai dalam ${((Date.now() - started) / 1000).toFixed(1)} detik. Akun untuk mencoba (hanya lokal):`);
   log(`  administrator : ${ADMIN.email} / ${ADMIN.password}`);
-  if (users.length) log(`  pengguna      : ${users[0].email} (dan anonim lainnya) / ${USER_PASSWORD}`);
+  log(`  pengguna      : email akun mana pun di tabel profiles (mis. ${users[0]?.email}) / ${USER_PASSWORD}`);
 }
 
 main()

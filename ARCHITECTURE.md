@@ -85,7 +85,8 @@ accent-bali/
 ├── docker-compose.yml     Definisi container PostgreSQL dan MinIO
 ├── dev.sh                 Satu perintah untuk menyalakan semua layanan + website
 ├── .env.example           Templat konfigurasi (disalin menjadi .env, tidak masuk Git)
-├── scripts/seed.mjs       Seeder: data awal dari temp/ + gambar sementara ke MinIO
+├── scripts/seed.mjs       Seeder: data dari temp/ + data sintetis + gambar sementara ke MinIO
+├── scripts/seed-fixtures.mjs  Pembuat data sintetis (kosakata, generator acak ber-seed)
 ├── temp/                  Data sumber seeder (ekspor tabel; tidak masuk Git)
 ├── tests/                 Pengujian otomatis: unit/ dan e2e/ (npm test)
 ├── prisma/schema.prisma   Struktur database — sumber ERD laporan
@@ -138,15 +139,26 @@ yang Anda tambahkan di sesi itu saja.
 
 ### 4.1 Seeder (`scripts/seed.mjs`)
 
-Membaca ekspor tabel di `temp/` (`categories`, `projects`, `profiles`, `reviews`,
-`contact_messages`) dan menyesuaikannya dengan sistem sekarang:
+Tujuannya: setiap `./dev.sh` dimulai dengan data yang terasa seperti website yang sudah lama
+berjalan, supaya penyaring, halaman, moderasi, dan kecepatan bisa dicoba dengan volume nyata.
+Angka acak memakai *seed* tetap, jadi datanya **sama persis setiap kali** (±6 detik).
 
-| Data | Penyesuaian |
+| Data | Isi |
 |---|---|
-| Akun | Email diubah ke domain `example.test`; semua aktif dengan kata sandi contoh `Pengguna123`; ditambah administrator `admin@example.test` / `Admin12345` |
-| Proyek | Data tetap; gambar lama tidak tersedia, jadi tiap proyek diberi 3 **gambar sementara** (dibuat otomatis) yang disimpan ke MinIO, gambar pertama jadi sampul |
-| Ulasan | Ulasan yang akun/proyeknya tidak ada dilewati |
-| Pesan kontak | Email ke `example.test`; pengirim yang bukan akun contoh diganti identitas fiktif dan nomor teleponnya dihapus |
+| Akun | 1 administrator `admin@example.test` / `Admin12345`; akun contoh dari `temp/` + 400 akun sintetis (±500 total, ±2% dibekukan); semua aktif dengan kata sandi `Pengguna123` |
+| Kategori | 4 kategori dari `temp/` (Rumah, Villa, Komersial, Interior) |
+| Proyek | 7 proyek asli dari `temp/` + 113 sintetis = **120 proyek** (±10% draf), dengan judul, lokasi di Bali, tahun 2008–sekarang, ringkasan, dan nama klien contoh |
+| Gambar | Setiap proyek: 1 sampul bertuliskan judulnya + 3–7 foto galeri, semuanya **gambar sementara** di MinIO |
+| Ulasan | Tepat **100 ulasan per proyek** (12.000 total) dari 100 akun berbeda; rating condong positif; ±80% disetujui, ±12% menunggu, ±8% ditolak |
+| Pesan kontak | 100 dari `temp/` + 200 sintetis (300 total); sebagian menyebut proyek yang ada; yang lama kebanyakan sudah dibaca |
+
+Penyesuaian data dari `temp/`: email diubah ke domain `example.test`, pengirim pesan yang bukan akun
+contoh diganti identitas fiktif dan nomor teleponnya dihapus, serta ulasan/pesan yang akun atau
+proyeknya tidak ada dilewati. Data sintetis dibuat di `scripts/seed-fixtures.mjs`: nama orang adalah
+gabungan acak nama depan dan belakang yang umum, nama klien berbentuk "PT … Contoh".
+
+Karena volumenya besar, daftar yang panjang di dashboard ditampilkan per halaman: moderasi ulasan
+(25 per halaman) dan pengguna (50 per halaman); API `GET /api/reviews` juga dibatasi per halaman.
 
 Tidak ada data pribadi asli yang masuk ke database. Bila gambar proyek asli sudah tersedia,
 seeder cukup diubah untuk mengunggah berkas itu menggantikan gambar sementara.
@@ -282,7 +294,7 @@ flowchart TD
   s3 --> s4["4 · Hapus sisa sesi sebelumnya<br/>docker compose down -v"]
   s4 --> s5["5 · docker compose up -d postgres minio<br/>tunggu keduanya siap"]
   s5 --> s6["6 · prisma db push<br/>buat tabel + Prisma Client"]
-  s6 --> s7["7 · node scripts/seed.mjs<br/>data awal dari temp/ + gambar sementara ke MinIO"]
+  s6 --> s7["7 · node scripts/seed.mjs ±6 detik<br/>120 proyek, 12.000 ulasan, gambar ke MinIO"]
   s7 --> s8["8 · npm run dev<br/>website di localhost:4321"]
   s8 -->|"Ctrl + C atau website error"| bye["docker compose down -v<br/>semua mati, isi database dan MinIO DIHAPUS"]
 ```

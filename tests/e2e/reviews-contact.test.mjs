@@ -94,6 +94,27 @@ describe('ulasan', { skip }, () => {
     assert.equal((await admin.patch(`/api/reviews/${NOT_A_UUID}`, { json: { status: 'APPROVED' } })).status, 404);
   });
 
+  it('daftar ulasan untuk admin dibatasi per halaman', async () => {
+    const r = await admin.get('/api/reviews?limit=2');
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray(r.data) && r.data.length <= 2);
+    const total = Number(r.headers.get('x-total-count'));
+    assert.ok(Number.isInteger(total) && total >= r.data.length);
+    assert.ok((await admin.get('/api/reviews?limit=1000')).data.length <= 200);
+    assert.ok((await admin.get('/api/reviews')).data.length <= 50);
+
+    const page2 = await admin.get('/api/reviews?limit=1&page=2');
+    if (total >= 2) assert.notEqual(page2.data[0]?.id, r.data[0]?.id);
+  });
+
+  it('halaman moderasi: nomor halaman aneh atau melewati akhir tidak error', async () => {
+    assert.equal((await admin.get('/admin/ulasan?status=ALL&hal=abc')).status, 200);
+    const far = await admin.get('/admin/ulasan?status=ALL&hal=99999');
+    assert.equal(far.status, 302);
+    assert.match(far.location, /^\/admin\/ulasan\?status=ALL/);
+    assert.equal((await admin.get(far.location)).status, 200);
+  });
+
   it('ulasan pengguna yang dibekukan tersembunyi dari pengunjung', async () => {
     const u = await newUser();
     const text = komentar(`dibekukan ${RUN}`);

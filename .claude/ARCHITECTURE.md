@@ -54,10 +54,14 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   injection-safe), `status`, `logs [postgres|minio]`, `psql`, `down` (wipes).
 - `scripts/seed.mjs` — reads `temp/{categories,projects,profiles,reviews,contact_messages}_rows.json`
   (old-database exports, gitignored). Emails → `@example.test`; non-dummy contact senders replaced
-  by fictional ones, phone dropped; all accounts verified with password `Pengguna123`; adds
-  `admin@example.test` / `Admin12345`; 3 Sharp-generated placeholder WebP images per project → MinIO
-  (first = cover); skips reviews/messages whose account or project is missing. Imports
-  `src/lib/auth.ts` and `src/lib/storage.ts` via Node type stripping. Skips if data already exists.
+  by fictional ones, phone dropped; skips reviews/messages whose account or project is missing.
+  Then tops up with deterministic synthetic data from `scripts/seed-fixtures.mjs` (mulberry32,
+  fixed seed): +400 accounts (~2% banned), projects up to 120 (~10% drafts), exactly 100 reviews
+  per project from distinct authors (~80/12/8% approved/pending/rejected), +200 messages. All
+  accounts verified with `Pengguna123`; adds `admin@example.test` / `Admin12345`. Images: per project
+  1 Sharp-rendered cover with its title + 3–7 gallery copies of a pre-rendered pool, uploaded with
+  concurrency 16 as distinct keys. ~6 s total. Imports `src/lib/auth.ts` and `src/lib/storage.ts`
+  via Node type stripping. Skips if data already exists.
 - `src/pages/` — server-rendered Astro pages. Public: `index`, `portfolio/`, `about`, `contact`.
   Auth: `masuk`, `daftar`, `verifikasi`, `lupa-password`, `keluar.ts`, `akun-dibekukan`.
   User: `profil`, `aktivitas`. Admin: `admin/` (dashboard, `proyek/`, `pengguna/`, `ulasan`, `pesan`,
@@ -131,6 +135,9 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
 - **API error contract:** every `:id` route runs `validId` (non-UUID → 404) after the auth guards;
   `onError` maps malformed JSON → 400, Prisma P2025/P2023 → 404, P2002 → 409, P2003 → 400. A 500
   means a real bug. Redirect targets (`?next=`, `?dari=`) go through `safeRedirectPath`.
+- **Volume:** the seed is sized like a long-running site (12,000 reviews). Any admin list that can
+  grow (reviews, users) is paginated; measured against the seed before the change, the approved
+  reviews tab was 38 MB / ~0.95 s, now ~160 KB / ~17 ms. Keep new list pages paginated.
 - **Projects are never deleted** (no `DELETE /api/projects/:id`); hiding is `isPublished = false`.
 - **Roles:** Guest, Registered User (`USER`), Admin (`ADMIN`) in `profiles.role`; banned accounts are
   refused by both the middleware and the API. Every new API route declares its guard explicitly.
@@ -150,7 +157,7 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   `tests/unit/*.test.mjs` (pure functions, imports `.ts` via Node type stripping) and
   `tests/e2e/*.test.mjs` (HTTP with cookie jar; OTP codes from `MAIL_OUTBOX_DIR`, email itself
   not tested — owner decision; fake
-  `example.test` data). 90 tests, ~8 s. Helpers refuse to run unless `DATABASE_URL` is `*_test`.
+  `example.test` data). 93 tests, ~8 s. Helpers refuse to run unless `DATABASE_URL` is `*_test`.
   `npm run test:unit` needs no Docker.
 - `npm run build`, `npx tsc --noEmit` (`.ts` only) — 0 errors.
 - `astro check` — 0 errors; needs `@astrojs/check@0.9.4` + `@astrojs/language-server@2.16.16`

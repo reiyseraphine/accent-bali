@@ -904,3 +904,15 @@ h3 {
   opacity: 0.6;
   margin-left: 4px;
 }
+
+/* Navigasi halaman (portofolio, moderasi ulasan, daftar pengguna) */
+.pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-6);
+  margin-top: var(--sp-16);
+  padding-top: var(--sp-8);
+  border-top: var(--hairline);
+}

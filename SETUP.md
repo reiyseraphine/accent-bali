@@ -148,8 +148,8 @@ Setiap kali dijalankan, perintah ini:
 3. menyalakan dua container Docker yang **baru**: **PostgreSQL** (database) dan **MinIO**
    (penyimpanan gambar),
 4. membuat seluruh tabel dari `prisma/schema.prisma`,
-5. mengisi **data awal** (seeder `scripts/seed.mjs`) dari folder `temp/`: kategori, proyek,
-   akun contoh, ulasan, dan pesan — ditambah **gambar sementara** untuk setiap proyek di MinIO,
+5. mengisi **data awal** (seeder `scripts/seed.mjs`, ±6 detik): data dari folder `temp/` ditambah
+   data contoh sintetis sampai terasa seperti website yang sudah lama berjalan — 120 proyek (12 draf), ±500 akun, 12.000 ulasan (tepat 100 per proyek: ±80% disetujui, ±12% menunggu, ±8% ditolak), 300 pesan kontak, dan ±720 gambar sementara di MinIO,
 6. menjalankan website di **http://localhost:4321**.
 
 Tekan **`Ctrl + C`** untuk mematikan **website, database, dan MinIO sekaligus**.
@@ -164,7 +164,7 @@ Akun dari seeder (hanya untuk lokal):
 | Akun | Email | Kata sandi |
 |---|---|---|
 | Administrator | `admin@example.test` | `Admin12345` |
-| Pengguna contoh | `anonim1@example.test` … `anonim100@example.test` | `Pengguna123` |
+| Semua akun lain (±500, mis. `anonim1@example.test`; daftar lengkap di **Pengguna**) | email akun itu | `Pengguna123` |
 
 > Website tidak mengirim email sungguhan. Kode verifikasi dan notifikasi pesan kontak **dicetak di
 > terminal** tempat `./dev.sh` berjalan (lihat Langkah 2.3), jadi alamat email apa pun boleh dipakai

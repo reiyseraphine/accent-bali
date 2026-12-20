@@ -173,12 +173,12 @@ http://localhost:9001.
 diperlakukan sama, dan atur ulang kata sandi lewat email langsung membuka kuncinya.
 
 **6. Data awal (seeder) dan administrator**
-`scripts/seed.mjs` mengisi kategori, proyek, akun contoh, ulasan, dan pesan dari folder `temp/`.
-Email diubah ke domain `example.test` dan pengirim yang bukan akun contoh diganti identitas fiktif,
-sehingga tidak ada data pribadi asli. Gambar proyek lama tidak tersedia, jadi setiap proyek diberi
-3 gambar sementara di MinIO sampai gambar asli tersedia. Akun siap pakai: administrator
-`admin@example.test` / `Admin12345`, pengguna `anonim1@example.test` dst. / `Pengguna123`.
-Akun lain bisa dijadikan administrator dengan `./dev.sh admin EMAIL`.
+`scripts/seed.mjs` mengisi data yang terasa seperti website yang sudah lama berjalan: data dari
+folder `temp/` ditambah data sintetis sampai 120 proyek (12 draf), ±500 akun, 12.000 ulasan (tepat 100 per proyek: ±80% disetujui, ±12% menunggu, ±8% ditolak), 300 pesan kontak, dan ±720 gambar sementara di MinIO. Datanya sama setiap kali
+dinyalakan. Email diubah ke domain `example.test` dan pengirim yang bukan akun contoh diganti
+identitas fiktif, sehingga tidak ada data pribadi asli. Akun siap pakai: administrator
+`admin@example.test` / `Admin12345`; semua akun lain memakai kata sandi `Pengguna123`. Akun lain
+bisa dijadikan administrator dengan `./dev.sh admin EMAIL`.
 
 **7. Halaman kategori**
 `/admin/kategori` — daftar kategori beserta jumlah proyeknya, tambah kategori, dan hapus kategori
@@ -193,6 +193,11 @@ yang belum dipakai proyek.
 - Alamat atau data yang tidak sah (id aneh, nomor halaman huruf, JSON rusak) dijawab dengan pesan
   yang jelas, bukan halaman error.
 
+**9. Daftar panjang per halaman**
+Dengan data sebanyak itu, halaman moderasi ulasan sempat berukuran 38 MB (±9.600 ulasan sekaligus).
+Sekarang moderasi ulasan tampil 25 per halaman dan daftar pengguna 50 per halaman; API
+`GET /api/reviews` juga per halaman. Halaman moderasi kini ±160 KB dan terbuka dalam ±20 ms.
+
 ---
 
 ## Pemeriksaan yang sudah dilakukan
@@ -201,7 +206,7 @@ yang belum dipakai proyek.
 npm test
 ```
 
-90 pengujian otomatis lulus (unit + end-to-end terhadap website sungguhan, dengan database uji
+93 pengujian otomatis lulus (unit + end-to-end terhadap website sungguhan, dengan database uji
 dan bucket MinIO terpisah). Rinciannya ada di bagian **Pengujian** di [README.md](./README.md). Selain itu:
 - `npm run build` dan pemeriksaan tipe TypeScript bersih tanpa error.
 - Isi email tidak diuji otomatis (keputusan pemilik): fungsi pengirimnya terpanggil, dan saat

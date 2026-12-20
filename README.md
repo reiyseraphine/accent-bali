@@ -28,7 +28,8 @@ accent-bali/
 ├── dev.sh                   Nyalakan database + website dalam satu perintah (lihat "Perintah")
 ├── ARCHITECTURE.md          Penjelasan arsitektur sistem
 ├── .env.example             Templat konfigurasi (disalin ke .env)
-├── scripts/seed.mjs         Seeder: isi data awal dari temp/ + gambar sementara ke MinIO
+├── scripts/seed.mjs         Seeder: data dari temp/ + data sintetis (120 proyek, 12.000 ulasan) + gambar ke MinIO
+├── scripts/seed-fixtures.mjs Pembuat data sintetis (kosakata, generator acak ber-seed)
 ├── temp/                    Data sumber seeder (ekspor tabel; tidak masuk Git)
 ├── tests/                   Pengujian otomatis (lihat "Pengujian")
 ├── prisma/
@@ -116,7 +117,7 @@ Berkas gambar disimpan di MinIO dan disajikan website di `/uploads/projects/<id>
 | Metode | Endpoint | Akses |
 |---|---|---|
 | POST | `/reviews` | Pengguna terdaftar |
-| GET | `/reviews` | Admin — `?status=PENDING\|APPROVED\|REJECTED` |
+| GET | `/reviews` | Admin — `?status=PENDING\|APPROVED\|REJECTED`, `?page=`, `?limit=` (bawaan 50, maks. 200); jumlah total di header `X-Total-Count` |
 | PATCH | `/reviews/:id` | Admin |
 | DELETE | `/reviews/:id` | Admin, atau pemilik ulasan itu sendiri |
 
@@ -155,8 +156,11 @@ npm run db:generate # buat ulang Prisma Client setelah schema berubah
 > **dihapus** — akun, proyek, ulasan, pesan, dan gambar yang Anda buat selama website berjalan
 > tidak dibawa ke sesi berikutnya.
 >
-> Akun dari seeder (hanya untuk lokal): administrator `admin@example.test` / `Admin12345`,
-> pengguna `anonim1@example.test` … `anonim100@example.test` / `Pengguna123`.
+> Seeder mengisi data yang terasa seperti website yang sudah lama berjalan: 120 proyek (12 draf), ±500 akun, 12.000 ulasan (tepat 100 per proyek: ±80% disetujui, ±12% menunggu, ±8% ditolak), 300 pesan kontak, dan ±720 gambar sementara di MinIO.
+> Data selalu sama setiap kali dinyalakan.
+>
+> Akun dari seeder (hanya untuk lokal): administrator `admin@example.test` / `Admin12345`; semua
+> akun lain (mis. `anonim1@example.test`) memakai kata sandi `Pengguna123`.
 
 ## Pengujian
 
@@ -164,7 +168,7 @@ npm run db:generate # buat ulang Prisma Client setelah schema berubah
 npm test
 ```
 
-90 pengujian otomatis memakai test runner bawaan Node (`node:test`), tanpa paket tambahan:
+93 pengujian otomatis memakai test runner bawaan Node (`node:test`), tanpa paket tambahan:
 
 | Berkas | Isi |
 |---|---|

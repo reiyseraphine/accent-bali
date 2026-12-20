@@ -1,6 +1,7 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { prisma } from '../../../lib/prisma';
+import { positiveInt } from '../../../lib/utils';
 import { formatDate } from '../../../lib/utils';
 
 const params = Astro.url.searchParams;
@@ -12,14 +13,21 @@ if (filter === 'BANNED') where.isBanned = true;
 if (filter === 'ADMIN') where.role = 'ADMIN';
 if (q) where.fullName = { contains: q, mode: 'insensitive' };
 
-const [users, total, jumlahBanned, jumlahAdmin] = await Promise.all([
+// Akun bisa mencapai ratusan/ribuan: tampilkan per halaman.
+const PER_HALAMAN = 50;
+const halaman = positiveInt(params.get('hal'), 1);
+
+const [users, jumlahCocok, total, jumlahBanned, jumlahAdmin] = await Promise.all([
   prisma.profile.findMany({
     where,
     include: { _count: { select: { reviews: true, messages: true } } },
     // Administrator selalu di deret teratas supaya tidak tergeser oleh
     // pendaftar baru, lalu sisanya diurutkan dari yang terbaru mendaftar.
     orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
+    skip: (halaman - 1) * PER_HALAMAN,
+    take: PER_HALAMAN,
   }),
+  prisma.profile.count({ where }),
   prisma.profile.count(),
   prisma.profile.count({ where: { isBanned: true } }),
   prisma.profile.count({ where: { role: 'ADMIN' } }),
@@ -40,6 +48,9 @@ const buatUrl = (patch: Record<string, string>) => {
   const teks = sp.toString();
   return teks ? `/admin/pengguna?${teks}` : '/admin/pengguna';
 };
+
+const totalHalaman = Math.max(Math.ceil(jumlahCocok / PER_HALAMAN), 1);
+if (halaman > totalHalaman) return Astro.redirect(buatUrl({ hal: totalHalaman > 1 ? String(totalHalaman) : '' }));
 ---
 
 <AdminLayout title="Pengguna">
@@ -66,14 +77,14 @@ const buatUrl = (patch: Record<string, string>) => {
 
     {q && (
       <div class="filter-item">
-        <a href={buatUrl({ q: '' })} class="btn btn-sm btn-ghost">Hapus pencarian</a>
+        <a href={buatUrl({ q: '', hal: '' })} class="btn btn-sm btn-ghost">Hapus pencarian</a>
       </div>
     )}
   </form>
 
   <nav class="tabs">
     {tabs.map((t) => (
-      <a href={buatUrl({ f: t.key === 'ALL' ? '' : t.key })} class:list={['tab', { on: filter === t.key }]}>
+      <a href={buatUrl({ f: t.key === 'ALL' ? '' : t.key, hal: '' })} class:list={['tab', { on: filter === t.key }]}>
         {t.label} <span class="tab-n">{t.n}</span>
       </a>
     ))}
@@ -120,11 +131,18 @@ const buatUrl = (patch: Record<string, string>) => {
           ))}
         </tbody>
       </table>
+      {totalHalaman > 1 && (
+        <nav class="pager" aria-label="Navigasi halaman">
+          {halaman > 1 && <a href={buatUrl({ hal: String(halaman - 1) })} class="btn btn-ghost btn-sm">← Sebelumnya</a>}
+          <span class="annot annot-muted">Halaman {halaman} dari {totalHalaman} · {jumlahCocok} akun</span>
+          {halaman < totalHalaman && <a href={buatUrl({ hal: String(halaman + 1) })} class="btn btn-ghost btn-sm">Berikutnya →</a>}
+        </nav>
+      )}
     </div>
   ) : (
     <div class="empty">
       <p>{q ? `Tidak ada pengguna dengan nama "${q}".` : 'Belum ada pengguna pada kategori ini.'}</p>
-      {q && <a href={buatUrl({ q: '' })} class="btn btn-sm btn-ghost">Hapus pencarian</a>}
+      {q && <a href={buatUrl({ q: '', hal: '' })} class="btn btn-sm btn-ghost">Hapus pencarian</a>}
     </div>
   )}
 

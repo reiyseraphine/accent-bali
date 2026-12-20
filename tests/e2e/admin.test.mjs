@@ -267,6 +267,14 @@ describe('dashboard admin', { skip }, () => {
       assert.equal((await admin.patch(`/api/users/${adminId}`, { json: { role: 'USER' } })).status, 400);
     });
 
+    it('daftar pengguna per halaman; nomor halaman melewati akhir dialihkan', async () => {
+      assert.equal((await admin.get('/admin/pengguna?hal=1')).status, 200);
+      assert.equal((await admin.get('/admin/pengguna?hal=abc')).status, 200);
+      const far = await admin.get('/admin/pengguna?hal=99999');
+      assert.equal(far.status, 302);
+      assert.match(far.location, /^\/admin\/pengguna/);
+    });
+
     it('data tidak sah', async () => {
       assert.equal((await admin.patch(`/api/users/${user.id}`, { json: {} })).status, 400);
       assert.equal((await admin.patch(`/api/users/${user.id}`, { json: { role: 'RAJA' } })).status, 400);

@@ -282,9 +282,10 @@ meminta kode baru — selalu pakai email yang paling baru.
 Database Anda masih berisi data dari versi lama. Jalankan `./dev.sh reset` (menghapus semua data
 lokal) lalu `./dev.sh`.
 
-**`.env` masih berisi pengaturan Supabase**
-Tidak berbahaya, hanya tidak dipakai. Untuk merapikan: hapus `.env`, lalu jalankan `./dev.sh` —
-berkas baru dibuat dari `.env.example`.
+**`Terlalu banyak percobaan masuk yang gagal`**
+Kata sandi salah 5 kali dalam 15 menit membuat email itu dikunci 15 menit — kata sandi yang benar
+pun ditolak sampai waktunya habis. Tunggu, atau pakai **Lupa kata sandi**: setelah kata sandi
+baru disimpan, kuncinya langsung terbuka. Menyalakan ulang `./dev.sh` juga menghapus semua kunci.
 
 **Gambar gagal diunggah**
 Pastikan folder project bisa ditulisi. Gambar disimpan di folder `uploads/` di dalam project.

@@ -29,7 +29,7 @@ const DEV_SERVER_PATTERNS = [
 
 // accent-bali: the database is a local Docker Postgres (./dev.sh), disposable dev data, so schema
 // pushes, migrations, SQL and the dummy-data script are fine against it. If DATABASE_URL in .env
-// ever points off this machine again (e.g. back at Supabase), the same commands write to real data
+// ever points off this machine (a hosted database), the same commands write to real data
 // and `db push` can drop columns — then they are owner-run only.
 const DB_WRITE_PATTERNS = [
   /\bprisma\s+(db\s+(push|execute|seed|pull)|migrate\b)/,

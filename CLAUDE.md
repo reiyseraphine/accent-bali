@@ -19,7 +19,7 @@ that project's backlog, sessions or decisions came with it.
   `src/pages/api/[...path].ts` · Prisma 6 · PostgreSQL 16 in local Docker (`docker-compose.yml`,
   `./dev.sh`) · in-app auth (scrypt passwords, DB sessions, 6-digit email OTP) · email via the Resend SDK
   (`RESEND_API_KEY` from `.env`) · images on local disk (`uploads/`) · Sharp (WebP) · Zod. TypeScript, npm.
-  Fully local since 2026-12-21: no Supabase, no Resend, no external service at all.
+  Everything runs locally except email (Resend).
 - **Architecture explainer for the owner:** root `ARCHITECTURE.md` (Bahasa Indonesia). Keep it in step
   with `.claude/ARCHITECTURE.md` when components or the dev setup change.
 - **Thesis artefacts depend on the code:** the ERD comes from `prisma/schema.prisma` (eight models),
@@ -67,7 +67,7 @@ After a schema change, a dev server that was already running keeps the old Prism
 - **Auth invariants:** never store or log plaintext passwords, session tokens or OTP codes (hash
   them); compare secrets with `timingSafeEqual`; identical failure message for unknown email and
   wrong password; normalise emails to lowercase before every lookup; password reset revokes all
-  sessions.
+  sessions; failed logins go through `loginThrottle` (lockout) — never bypass it.
 - **Security boundaries:** every new API route declares its guard (`requireAuth`, `requireAdmin`, or
   public on purpose) and validates input with Zod. Banned users are refused by both the middleware and
   the API. Server-only env (`DATABASE_URL`, `RESEND_API_KEY`) never reaches client code;

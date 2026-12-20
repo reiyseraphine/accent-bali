@@ -14,7 +14,7 @@ Putu Merry Suryaputri (220030386).
 | Backend API | Hono 4 |
 | ORM | Prisma 6 |
 | Database | PostgreSQL 16 lokal di Docker (`docker-compose.yml`, `./dev.sh`) |
-| Autentikasi | Buatan sendiri: kata sandi di-hash scrypt, sesi di PostgreSQL (cookie HttpOnly), kode OTP 6 digit lewat email |
+| Autentikasi | Buatan sendiri: kata sandi di-hash scrypt, sesi di PostgreSQL (cookie HttpOnly), kode OTP 6 digit lewat email, kunci 15 menit setelah 5 kali salah kata sandi |
 | Penyimpanan berkas | Disk lokal (folder `uploads/`) |
 | Optimasi gambar | Sharp (konversi ke WebP) |
 | Pengiriman email | Resend |
@@ -37,6 +37,7 @@ accent-bali/
 │   │   ├── prisma.ts        Koneksi database
 │   │   ├── auth.ts          Syarat kata sandi + hash kata sandi (scrypt)
 │   │   ├── session.ts       Sesi login (cookie + tabel sessions)
+│   │   ├── login-throttle.ts Kunci sementara setelah salah kata sandi berulang kali
 │   │   ├── otp.ts           Kode OTP 6 digit (buat, kirim, cocokkan)
 │   │   ├── mailer.ts        Pengiriman email lewat Resend
 │   │   ├── image.ts         Sharp → WebP → simpan di uploads/
@@ -153,13 +154,14 @@ npm run db:generate # buat ulang Prisma Client setelah schema berubah
 npm test
 ```
 
-78 pengujian otomatis memakai test runner bawaan Node (`node:test`), tanpa paket tambahan:
+90 pengujian otomatis memakai test runner bawaan Node (`node:test`), tanpa paket tambahan:
 
 | Berkas | Isi |
 |---|---|
 | `tests/unit/auth.test.mjs` | Syarat kata sandi, hash scrypt, normalisasi email, penolakan open redirect |
 | `tests/unit/utils.test.mjs` | Slug, pemeriksa UUID, format tanggal |
-| `tests/e2e/auth.test.mjs` | Daftar, kode verifikasi (salah, bekas, batas 5 kali, jeda kirim ulang), masuk/keluar, sesi kedaluwarsa, lupa & ganti kata sandi, akun dibekukan |
+| `tests/unit/login-throttle.test.mjs` | Kunci sementara setelah salah kata sandi berulang kali |
+| `tests/e2e/auth.test.mjs` | Daftar, kode verifikasi (salah, bekas, batas 5 kali, jeda kirim ulang), masuk/keluar, kunci setelah 5 kali salah kata sandi, sesi kedaluwarsa, lupa & ganti kata sandi, akun dibekukan |
 | `tests/e2e/public.test.mjs` | Halaman publik, proyek draf tersembunyi, penyaring & halaman, alamat aneh, berkas gambar |
 | `tests/e2e/admin.test.mjs` | Hak akses admin, kategori, proyek, gambar (unggah, sampul, urutan, hapus, berkas rusak/besar), pengguna (bekukan, peran) |
 | `tests/e2e/reviews-contact.test.mjs` | Ulasan (moderasi, satu per proyek, hapus), pesan kontak |

@@ -15,7 +15,7 @@ Replace the "Cost" column as numbers come in — numbers from another repo are n
 | typecheck | `npx tsc --noEmit` | unmeasured | `.ts` files only (`src/api`, `src/lib`, `src/middleware.ts`) — not `.astro` |
 | prisma schema | `npx prisma validate` | seconds | runs automatically from the PostToolUse hook on `schema.prisma` edits |
 | schema sync | `./dev.sh db` | seconds | local Postgres up + `prisma db push`; needs Docker running |
-| test | `npm test` | ~7 s run + server start | unit + e2e (78), separate `accent_bali_test` DB, Docker needed; email not tested |
+| test | `npm test` | ~7 s run + server start | unit + e2e (90), separate `accent_bali_test` DB, Docker needed; email not tested |
 | lint / format | — | — | no command exists; report SKIPPED |
 
 ## Rule 1 — run what the change can break

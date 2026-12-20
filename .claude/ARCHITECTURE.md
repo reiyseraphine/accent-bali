@@ -31,7 +31,7 @@ dashboard (projects, image galleries, categories, review moderation, messages, u
 All UI copy is Bahasa Indonesia. The database starts empty: no seed data.
 
 **Local except email (owner decisions 2026-12-21).** Postgres runs in Docker, auth is in-app, images
-live on local disk; Supabase was removed and nothing was migrated. Email goes through the Resend SDK
+live on local disk. Email goes through the Resend SDK
 (`resend` 6.42.0, `RESEND_API_KEY` from `.env`); Mailpit/SMTP were removed.
 
 ## Components
@@ -64,6 +64,10 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   - `session.ts` — `createSession`, `profileForToken` (expiry + sliding renewal), `tokenFromRequest`
     (Hono), `destroySession`, `revokeSessions(profileId, keepCookies?)`. Cookie `ab_session`:
     random 32 bytes, HttpOnly, SameSite=Lax, Secure in production, 7 days; DB stores SHA-256 only.
+  - `login-throttle.ts` — per-email login lockout: 5 failures in 15 min → locked 15 min (correct
+    password refused too); unknown emails counted the same (no enumeration); success and a
+    completed password reset clear it. In-process memory with pruning: resets on restart, single
+    server only — move to a DB table if the app ever runs more than one process.
   - `otp.ts` — `issueOtp` (6 digits, SHA-256 of `email:code`, 1 h TTL, 60 s resend cooldown,
     invalidates older codes, sends mail), `consumeOtp` (5 attempts, single use, race-safe),
     `issueErrorMessage`.
@@ -129,7 +133,7 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   `tests/unit/*.test.mjs` (pure functions, imports `.ts` via Node type stripping) and
   `tests/e2e/*.test.mjs` (HTTP with cookie jar; OTP codes from `MAIL_OUTBOX_DIR`, email itself
   not tested — owner decision; empty `RESEND_API_KEY`; fake
-  `example.test` data). 78 tests, ~7 s. Helpers refuse to run unless `DATABASE_URL` is `*_test`.
+  `example.test` data). 90 tests, ~8 s. Helpers refuse to run unless `DATABASE_URL` is `*_test`.
   `npm run test:unit` needs no Docker.
 - `npm run build`, `npx tsc --noEmit` (`.ts` only) — 0 errors.
 - `astro check` — 0 errors; needs `@astrojs/check@0.9.4` + `@astrojs/language-server@2.16.16`
@@ -140,5 +144,3 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
 ## Open decisions
 - **`@astrojs/check` as a dev dependency** — would make `.astro` type-checking a standing gate.
   Owner's call (pin the versions above).
-- **Login brute-force protection** — no rate limit on `/masuk` yet (OTP has attempt limits and a
-  resend cooldown). Candidate: per-email failure counter with a short lockout.

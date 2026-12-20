@@ -1,30 +1,24 @@
 # Catatan Revisi
 
-> **Catatan (Desember 2026):** Supabase dan Resend tidak dipakai lagi. Database, login, kode OTP,
-> email, dan penyimpanan gambar kini berjalan lokal (lihat [ARCHITECTURE.md](./ARCHITECTURE.md)).
-> Langkah tentang template email Supabase dan `ensureProfile()` di bawah ini adalah riwayat;
-> perilaku yang dijelaskan (kode 6 digit, kirim ulang, pop-up kode salah, dsb.) tetap sama.
-
 Daftar perubahan terhadap permintaan revisi, beserta berkas yang disentuh.
-Nomor mengikuti urutan pada catatan revisi yang diberikan.
+Nomor mengikuti urutan pada catatan revisi yang diberikan. Revisi terbaru (Desember 2026)
+ada di bagian [Revisi Desember 2026](#revisi-desember-2026--sistem-berjalan-lokal).
 
 ---
 
-## Yang harus dijalankan sekali setelah membuka folder ini
+## Yang harus dijalankan setelah membuka folder ini
+
+Pastikan Docker Desktop berjalan dan `RESEND_API_KEY` sudah diisi di `.env`
+(lihat [SETUP.md](./SETUP.md) Langkah 2.3), lalu:
 
 ```bash
-npm install
-npx prisma generate
-npx prisma db push
-npm run dev
+./dev.sh
 ```
 
-Struktur database berubah (kolom `luas` dan `description` dihapus, kolom
-pembekuan akun ditambah), jadi `db push` wajib dijalankan.
-
-> Agar kode verifikasi 6 digit benar-benar terkirim, template email Supabase
-> **Confirm signup** dan **Magic Link** harus memakai `{{ .Token }}`.
-> Langkahnya ada di [SETUP.md](./SETUP.md) Langkah 2.1.
+Perintah ini memasang dependencies, menyalakan database, menyamakan struktur tabel, dan
+menjalankan website. Struktur database berubah beberapa kali (kolom `luas` dan `description`
+dihapus, kolom pembekuan akun ditambah, tabel sesi dan kode OTP ditambah) — semuanya disamakan
+otomatis oleh `./dev.sh`.
 
 ---
 
@@ -148,32 +142,61 @@ yang tampil di kartu daftar sekaligus di halaman detail.
 
 ---
 
-## Kenapa menambah user manual di Supabase dulu membuat error
+## Revisi Desember 2026 — sistem berjalan lokal
 
-Akun baru dibuat di `auth.users` milik Supabase, tetapi tabel `profiles` tidak
-ikut terisi. Padahal `reviews.author_id` dan `contact_messages.author_id`
-mengacu ke tabel itu, dan middleware membaca `role` dari sana.
+**1. Database pindah ke Docker di laptop**
+PostgreSQL 16 berjalan di container Docker (`docker-compose.yml`) dan dinyalakan bersama website
+oleh `./dev.sh`. `Ctrl + C` mematikan keduanya; datanya tetap tersimpan.
 
-Perbaikannya ada di `ensureProfile()` (`src/lib/auth.ts`): profil dibuat
-otomatis begitu akun dipakai pertama kali — dipanggil dari middleware, API, dan
-halaman masuk. Sisa profil lama dengan email yang sama (akun auth-nya sudah
-dihapus) juga dibersihkan supaya tidak bentrok.
+**2. Login, sesi, dan kode OTP dibuat sendiri**
+Tidak lagi memakai layanan login dari luar. Akun, sesi, dan kode OTP disimpan di database sendiri
+(`src/lib/auth.ts`, `session.ts`, `otp.ts`; tabel baru `sessions` dan `otp_codes`):
+- Kata sandi disimpan sebagai hash scrypt, tidak pernah dalam bentuk asli.
+- Sesi memakai cookie `ab_session` yang tidak bisa dibaca JavaScript; database hanya menyimpan
+  hash tokennya.
+- Kode 6 digit berlaku 1 jam, sekali pakai, hangus setelah 5 kali salah, dan kirim ulang dibatasi
+  1 kali per menit — perilaku di layar (kotak kode, tombol kirim ulang, pop-up kode salah) sama
+  seperti sebelumnya.
 
-Jadi menambahkan user manual lewat **Authentication → Users → Add user**
-sekarang aman. Centang **Auto Confirm User** agar akun langsung bisa masuk.
+**3. Email lewat Resend**
+Kode OTP dikirim ke email akun itu sendiri; notifikasi pesan kontak dikirim ke email terdaftar
+setiap administrator, dan tombol balas langsung tertuju ke pengirim. Kunci API hanya di `.env`.
+
+**4. Gambar disimpan di folder `uploads/`**
+Unggahan diubah ke WebP oleh Sharp, disimpan di disk, dan disajikan di `/uploads/...`.
+
+**5. Kunci sementara setelah salah kata sandi berulang kali**
+5 kali salah dalam 15 menit untuk satu email → email itu tidak bisa dipakai masuk selama
+15 menit, walaupun kata sandinya benar (`src/lib/login-throttle.ts`). Email yang tidak terdaftar
+diperlakukan sama, dan atur ulang kata sandi lewat email langsung membuka kuncinya.
+
+**6. Administrator pertama**
+Daftar seperti biasa di website, lalu jalankan `./dev.sh admin EMAIL`.
+
+**7. Halaman kategori**
+`/admin/kategori` — daftar kategori beserta jumlah proyeknya, tambah kategori, dan hapus kategori
+yang belum dipakai proyek.
+
+**8. Perbaikan kesalahan**
+- Alamat `?next=` dan `?dari=` tidak bisa lagi membawa pengguna ke situs lain.
+- Akun yang dibekukan tidak bisa dijadikan administrator.
+- Gambar maksimal 10 MB; berkas rusak dilewati tanpa menggagalkan gambar lain.
+- Proyek baru yang gambarnya gagal diunggah tidak lagi tersimpan dua kali.
+- Pengguna tidak bisa mengulas proyek yang masih draf.
+- Alamat atau data yang tidak sah (id aneh, nomor halaman huruf, JSON rusak) dijawab dengan pesan
+  yang jelas, bukan halaman error.
 
 ---
 
 ## Pemeriksaan yang sudah dilakukan
 
-- `npm install` bersih pada dependensi baru
-- `npx astro build` berhasil tanpa error maupun warning
-- Seluruh pemanggilan `prisma.*` dicocokkan dengan skema baru
-- Seluruh pemanggilan `fetch('/api/...')` dari browser dicocokkan dengan
-  endpoint yang benar-benar ada
-- Tidak ada lagi rujukan ke `areaSqm`, `description`, `sanitizeHtml`, atau `seed`
+```bash
+npm test
+```
 
-Yang belum dapat diuji dari sini adalah alur runtime yang membutuhkan koneksi
-ke Supabase (kirim OTP, unggah gambar, kirim email), karena jaringan ke
-Supabase dan Resend tidak tersedia di lingkungan pengerjaan. Bagian itu perlu
-Anda coba langsung setelah `npm run dev`.
+90 pengujian otomatis lulus (unit + end-to-end terhadap website sungguhan, dengan database uji
+terpisah). Rinciannya ada di bagian **Pengujian** di [README.md](./README.md). Selain itu:
+- `npm run build` dan pemeriksaan tipe TypeScript bersih tanpa error.
+- Pengiriman email ke kotak masuk sungguhan tidak diuji otomatis (keputusan pemilik): fungsi
+  pengirimnya terpanggil, tetapi saat pengujian isinya ditulis ke folder sementara. Coba langsung
+  dengan mendaftar di website setelah `RESEND_API_KEY` diisi.

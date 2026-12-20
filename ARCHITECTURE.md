@@ -77,6 +77,7 @@ accent-bali/
     │   ├── prisma.ts      Koneksi database (satu instance untuk seluruh aplikasi)
     │   ├── auth.ts        Syarat kata sandi, hash & cek kata sandi (scrypt)
     │   ├── session.ts     Membuat, membaca, dan menghapus sesi login
+    │   ├── login-throttle.ts  Kunci sementara setelah salah kata sandi berulang kali
     │   ├── otp.ts         Membuat, mengirim, dan mencocokkan kode OTP 6 digit
     │   ├── mailer.ts      Pengiriman email lewat Resend
     │   ├── email.ts       Isi email notifikasi pesan kontak
@@ -120,6 +121,7 @@ kapan saja dengan `./dev.sh reset`.
 |---|---|
 | Database bocor | Kata sandi disimpan sebagai hash **scrypt** dengan salt acak per akun; token sesi dan kode OTP disimpan sebagai hash SHA-256. Isi database tidak bisa langsung dipakai untuk masuk |
 | Cookie dicuri lewat JavaScript | Cookie sesi `ab_session` bersifat **HttpOnly** (tidak terbaca JavaScript), `SameSite=Lax`, dan `Secure` saat produksi |
+| Menebak kata sandi | 5 kali salah dalam 15 menit untuk satu email → email itu dikunci 15 menit (kata sandi yang benar pun ditolak). Email tak terdaftar diperlakukan sama. Atur ulang kata sandi lewat email membuka kunci |
 | Menebak kode OTP | Maksimal 5 kali salah per kode, kode berlaku 1 jam, permintaan kode baru dibatasi 1 kali per menit |
 | Menebak apakah email terdaftar lewat halaman masuk | Email tak terdaftar dan kata sandi salah mendapat pesan dan lama proses yang sama |
 | Kata sandi lama masih dipakai di perangkat lain | Setelah atur ulang kata sandi, semua sesi lama ditutup; setelah ganti kata sandi di profil, semua sesi lain ditutup |
@@ -156,8 +158,10 @@ kapan saja dengan `./dev.sh reset`.
 Akun yang belum diverifikasi belum bisa masuk; halaman masuk mengarahkannya ke `/verifikasi`.
 
 ### 6.4 Masuk dan keluar
-- **Masuk** (`/masuk`): cari akun berdasarkan email → cocokkan kata sandi dengan hash → buat baris
-  `sessions` dan cookie `ab_session`.
+- **Masuk** (`/masuk`): email sedang dikunci? → tolak. Bila tidak: cari akun berdasarkan email →
+  cocokkan kata sandi dengan hash → buat baris `sessions` dan cookie `ab_session`. Setiap kata sandi
+  salah dihitung; 5 kali dalam 15 menit mengunci email itu selama 15 menit. Hitungan disimpan di
+  memori server, jadi kembali nol saat website dinyalakan ulang.
 - **Keluar** (`/keluar`): hapus baris sesi dan cookie-nya.
 
 ### 6.5 Lupa dan ganti kata sandi

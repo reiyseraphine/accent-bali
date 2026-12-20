@@ -137,6 +137,55 @@ describe('masuk dan keluar', { skip }, () => {
   });
 });
 
+describe('kunci sementara setelah salah kata sandi berulang kali', { skip }, () => {
+  const salah = (c, email) => c.post('/masuk', { form: { email, password: 'SalahSekali9' } });
+
+  it('5 kali salah → kata sandi yang benar pun ditolak sementara', async () => {
+    const { email } = await newUser();
+    const c = new Client();
+    for (let i = 0; i < 4; i += 1) assert.match((await salah(c, email)).text, /Email atau kata sandi salah/);
+    assert.match((await salah(c, email)).text, /Terlalu banyak percobaan masuk/);
+
+    const benar = await c.post('/masuk', { form: { email, password: PASSWORD } });
+    assert.equal(benar.status, 200);
+    assert.match(benar.text, /Coba lagi dalam 15 menit/);
+    assert.equal(c.loggedIn, false);
+  });
+
+  it('kunci berlaku per email: akun lain tetap bisa masuk', async () => {
+    const a = await newUser();
+    const b = await newUser();
+    for (let i = 0; i < 5; i += 1) await salah(new Client(), a.email);
+    const r = await new Client().post('/masuk', { form: { email: b.email, password: PASSWORD } });
+    assert.equal(r.status, 302);
+  });
+
+  it('email tak terdaftar dikunci dengan cara yang sama (tidak membocorkan email)', async () => {
+    const email = fakeEmail('tidakada');
+    for (let i = 0; i < 4; i += 1) await salah(new Client(), email);
+    assert.match((await salah(new Client(), email)).text, /Terlalu banyak percobaan masuk/);
+  });
+
+  it('huruf besar/kecil email tidak bisa dipakai untuk mengakali kunci', async () => {
+    const { email } = await newUser();
+    for (let i = 0; i < 5; i += 1) await salah(new Client(), i % 2 ? email.toUpperCase() : email);
+    const r = await new Client().post('/masuk', { form: { email: email.toUpperCase(), password: PASSWORD } });
+    assert.match(r.text, /Terlalu banyak percobaan masuk/);
+  });
+
+  it('atur ulang kata sandi lewat email membuka kunci', async () => {
+    const { email } = await newUser();
+    for (let i = 0; i < 5; i += 1) await salah(new Client(), email);
+    const c = new Client();
+    await c.post('/lupa-password', { form: { action: 'kirim', email } });
+    const code = await latestCode(email, 'atur ulang');
+    const baru = 'KataBaru22';
+    await c.post('/lupa-password', { form: { action: 'reset', email, token: code, newPassword: baru, confirmPassword: baru } });
+    const r = await new Client().post('/masuk', { form: { email, password: baru } });
+    assert.equal(r.status, 302);
+  });
+});
+
 describe('lupa kata sandi', { skip }, () => {
   it('kode dari email mengganti kata sandi dan menutup semua sesi lama', async () => {
     const { client: lama, email } = await newUser();

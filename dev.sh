@@ -41,9 +41,6 @@ ensure_env() {
     cp .env.example .env
     chmod 600 .env
     echo "dev.sh: .env dibuat dari .env.example."
-  elif grep -q '^PUBLIC_SUPABASE_URL=' .env; then
-    echo "dev.sh: catatan — .env Anda masih berisi pengaturan Supabase lama yang tidak dipakai lagi."
-    echo "        Aplikasi tetap jalan. Untuk merapikan: bandingkan dengan .env.example."
   fi
   if ! grep -qE '^RESEND_API_KEY="?re_' .env; then
     echo "dev.sh: peringatan — RESEND_API_KEY di .env belum diisi: kode verifikasi dan notifikasi email tidak akan terkirim."

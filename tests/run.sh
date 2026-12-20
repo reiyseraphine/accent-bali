@@ -6,9 +6,8 @@
 #
 # End-to-end memakai database TERPISAH (accent_bali_test; datanya diberi penanda unik per putaran),
 # bucket MinIO terpisah (accent-bali-test), dan website di port 4399 — data pengembangan tidak disentuh.
-# Email TIDAK dikirim ke Resend: fungsi pengirim tetap terpanggil, tetapi isinya ditulis ke folder
-# sementara (MAIL_OUTBOX_DIR) supaya pengujian bisa membaca kode OTP. Pengiriman email sendiri
-# tidak diuji.
+# Email tidak pernah dikirim (website hanya mencetaknya ke terminal). Saat pengujian, fungsi
+# pengirim menulis isinya ke folder sementara (MAIL_OUTBOX_DIR) supaya kode OTP bisa dibaca.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -67,8 +66,6 @@ LOG=$(mktemp "${TMPDIR:-/tmp}/accent-bali-test-server.XXXXXX")
 export RUN_ID MAIL_OUTBOX_DIR
 # Gambar uji masuk bucket terpisah (dibuat otomatis), bukan bucket pengembangan.
 export MINIO_BUCKET="accent-bali-test"
-# Nilai di sini mengalahkan .env: kunci Resend dikosongkan, jadi email uji tidak mungkin terkirim.
-export RESEND_API_KEY="" MAIL_FROM="Accent Bali Uji <no-reply@example.test>"
 export BASE_URL="http://127.0.0.1:${TEST_PORT}"
 
 cleanup() {

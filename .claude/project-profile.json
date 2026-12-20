@@ -1,8 +1,8 @@
 {
-  "fingerprint": "package.json:9b9e5f7c56cc|package-lock.json:37c81c070d4b|tsconfig.json:ea9b580a26eb|docker-compose.yml:b5d19ed542bb|.claude/profile-overrides.json:af1accaae4f7",
+  "fingerprint": "package.json:91410ee8fffe|package-lock.json:bc60d079dadc|tsconfig.json:ea9b580a26eb|docker-compose.yml:54a26b53ae5f|.claude/profile-overrides.json:84b47e6589b6",
   "profile": {
     "schema_version": 1,
-    "detected_at": "2026-12-20T18:24:11.411Z",
+    "detected_at": "2026-12-20T18:49:12.803Z",
     "root": "/Users/mekari/Desktop/lab/accent-bali",
     "languages": [
       "javascript",
@@ -32,6 +32,6 @@
       "profile-overrides.json applied"
     ],
     "primary": "typescript",
-    "_readme": "Single Astro 5 SSR app with Hono, Prisma, Docker Postgres + MinIO (docker-compose.yml, ./dev.sh: fresh + seeded on start, wiped on stop); in-app auth, email via Resend. npm. Scripts: build, dev, test (unit + e2e, needs Docker), test:unit. typecheck (npx tsc --noEmit) covers .ts, not .astro. No lint/format. Bare ./dev.sh is a foreground server."
+    "_readme": "Single Astro 5 SSR app with Hono, Prisma, Docker Postgres + MinIO (docker-compose.yml, ./dev.sh: fresh + seeded on start, wiped on stop); in-app auth, email printed to the terminal (no email service). npm. Scripts: build, dev, test (unit + e2e, needs Docker), test:unit. typecheck (npx tsc --noEmit) covers .ts, not .astro. No lint/format. Bare ./dev.sh is a foreground server."
   }
 }

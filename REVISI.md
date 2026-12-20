@@ -8,8 +8,7 @@ ada di bagian [Revisi Desember 2026](#revisi-desember-2026--sistem-berjalan-loka
 
 ## Yang harus dijalankan setelah membuka folder ini
 
-Pastikan Docker Desktop berjalan dan `RESEND_API_KEY` sudah diisi di `.env`
-(lihat [SETUP.md](./SETUP.md) Langkah 2.3), lalu:
+Pastikan Docker Desktop berjalan, lalu:
 
 ```bash
 ./dev.sh
@@ -158,9 +157,10 @@ Tidak lagi memakai layanan login dari luar. Akun, sesi, dan kode OTP disimpan di
   1 kali per menit — perilaku di layar (kotak kode, tombol kirim ulang, pop-up kode salah) sama
   seperti sebelumnya.
 
-**3. Email lewat Resend**
-Kode OTP dikirim ke email akun itu sendiri; notifikasi pesan kontak dikirim ke email terdaftar
-setiap administrator, dan tombol balas langsung tertuju ke pengirim. Kunci API hanya di `.env`.
+**3. Email dicetak di terminal**
+Tidak ada layanan email. Kode OTP (untuk email akun itu sendiri) dan notifikasi pesan kontak (untuk
+email terdaftar setiap administrator) dicetak di terminal tempat `./dev.sh` berjalan — salin kodenya
+dari sana. Isi pesan dibersihkan dari karakter kendali sebelum dicetak.
 
 **4. Gambar disimpan di MinIO**
 Unggahan diubah ke WebP oleh Sharp, disimpan di MinIO (penyimpanan S3 di Docker, dinyalakan dan
@@ -204,6 +204,6 @@ npm test
 90 pengujian otomatis lulus (unit + end-to-end terhadap website sungguhan, dengan database uji
 dan bucket MinIO terpisah). Rinciannya ada di bagian **Pengujian** di [README.md](./README.md). Selain itu:
 - `npm run build` dan pemeriksaan tipe TypeScript bersih tanpa error.
-- Pengiriman email ke kotak masuk sungguhan tidak diuji otomatis (keputusan pemilik): fungsi
-  pengirimnya terpanggil, tetapi saat pengujian isinya ditulis ke folder sementara. Coba langsung
-  dengan mendaftar di website setelah `RESEND_API_KEY` diisi.
+- Isi email tidak diuji otomatis (keputusan pemilik): fungsi pengirimnya terpanggil, dan saat
+  pengujian isinya ditulis ke folder sementara alih-alih dicetak. Pencetakan ke terminal (termasuk
+  pembersihan karakter kendali) dicoba langsung.

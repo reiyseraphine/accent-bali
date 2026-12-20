@@ -2,11 +2,7 @@
 
 interface ImportMetaEnv {
   readonly DATABASE_URL: string;
-  /** Kunci API Resend untuk mengirim email (kode OTP, notifikasi pesan kontak). */
-  readonly RESEND_API_KEY?: string;
-  /** Pengirim email. Bawaan: Accent Bali <onboarding@resend.dev> */
-  readonly MAIL_FROM?: string;
-  /** Hanya untuk pengujian: email ditulis ke folder ini, tidak dikirim. */
+  /** Hanya untuk pengujian: email ditulis ke folder ini, tidak dicetak ke terminal. */
   readonly MAIL_OUTBOX_DIR?: string;
   /** Penyimpanan gambar (MinIO/S3). Bawaan: MinIO lokal dari docker-compose.yml. */
   readonly MINIO_ENDPOINT?: string;

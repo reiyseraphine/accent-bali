@@ -17,7 +17,7 @@ Putu Merry Suryaputri (220030386).
 | Autentikasi | Buatan sendiri: kata sandi di-hash scrypt, sesi di PostgreSQL (cookie HttpOnly), kode OTP 6 digit lewat email, kunci 15 menit setelah 5 kali salah kata sandi |
 | Penyimpanan berkas | MinIO (penyimpanan S3) di Docker |
 | Optimasi gambar | Sharp (konversi ke WebP) |
-| Pengiriman email | Resend |
+| Email | Tidak dikirim — kode OTP dan notifikasi dicetak di terminal website |
 | Validasi | Zod |
 
 ## Struktur folder
@@ -41,7 +41,7 @@ accent-bali/
 │   │   ├── session.ts       Sesi login (cookie + tabel sessions)
 │   │   ├── login-throttle.ts Kunci sementara setelah salah kata sandi berulang kali
 │   │   ├── otp.ts           Kode OTP 6 digit (buat, kirim, cocokkan)
-│   │   ├── mailer.ts        Pengiriman email lewat Resend
+│   │   ├── mailer.ts        "Email" dicetak ke terminal (tidak dikirim)
 │   │   ├── storage.ts       Klien MinIO (simpan, baca, hapus berkas)
 │   │   ├── image.ts         Sharp → WebP → simpan di MinIO
 │   │   ├── email.ts         Notifikasi pesan kontak
@@ -178,12 +178,11 @@ npm test
 
 End-to-end berjalan terhadap website sungguhan di port 4399 dengan database **terpisah**
 (`accent_bali_test`) dan bucket MinIO terpisah (`accent-bali-test`), jadi data pengembangan tidak tersentuh. Kode
-verifikasi dibaca dari folder email sementara — pengujian tidak mengirim email sungguhan dan
-pengiriman email sendiri tidak diuji. Daftar ini dapat langsung dipakai sebagai bukti
+verifikasi dibaca dari folder email sementara. Daftar ini dapat langsung dipakai sebagai bukti
 *black box testing* di laporan.
 
 ## Catatan untuk penulisan laporan
 
 - **ERD** — turunkan dari `prisma/schema.prisma`. Delapan entitas: Profile, Session, OtpCode, Category, Project, ProjectImage, Review, ContactMessage.
-- **DFD** — alur data terlihat dari daftar endpoint di atas. Entitas eksternal: Guest, Registered User, Admin. Data store: delapan tabel tersebut, ditambah MinIO untuk berkas gambar. Entitas eksternal tambahan: layanan email Resend.
+- **DFD** — alur data terlihat dari daftar endpoint di atas. Entitas eksternal: Guest, Registered User, Admin. Data store: delapan tabel tersebut, ditambah MinIO untuk berkas gambar.
 - **Black box testing** — daftar endpoint di atas dapat langsung dipakai sebagai daftar test case (input, expected output, actual output, status).

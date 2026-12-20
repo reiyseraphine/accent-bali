@@ -12,9 +12,9 @@ stack:
   database: postgresql-16-local-docker
   auth: in-app-scrypt-db-sessions-email-otp
   storage: minio-s3-docker
-  mail: resend-sdk
+  mail: terminal-log
   deploy: none-local-docker-compose
-integrations: [resend]
+integrations: []
 ---
 
 # Architecture
@@ -31,8 +31,9 @@ dashboard (projects, image galleries, categories, review moderation, messages, u
 All UI copy is Bahasa Indonesia. Dev data is ephemeral: `./dev.sh` recreates Postgres + MinIO and
 seeds them from `temp/` on every start, and deletes both volumes on shutdown.
 
-**Local except email (owner decisions 2026-12-21).** Postgres and MinIO run in Docker, auth is in-app. Email goes through the Resend SDK
-(`resend` 6.42.0, `RESEND_API_KEY` from `.env`); Mailpit/SMTP were removed.
+**Fully local, no online service (owner decisions 2026-12-21).** Postgres and MinIO run in Docker,
+auth is in-app, and no email is sent: `src/lib/mailer.ts` prints every email (OTP codes, contact
+notifications) to the dev-server terminal.
 
 ## Components
 One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 4321. No monorepo.
@@ -46,7 +47,7 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   wait for the log line `** Starting MinIO **` plus `/minio/health/live`. Do not set
   `MINIO_DEFAULT_BUCKETS`; the app creates buckets itself.
 - `dev.sh` — bare `./dev.sh`: Docker check → `.env` from `.env.example` if missing → warn if
-  `RESEND_API_KEY` empty → `npm install` if needed → `compose down -v` (wipe leftovers) → up postgres +
+  `npm install` if needed → `compose down -v` (wipe leftovers) → up postgres +
   minio → wait ready → `prisma db push` → `node --env-file=.env scripts/seed.mjs` → `npm run dev` in
   the foreground; Ctrl+C or the app exiting runs `compose down -v --remove-orphans` (both volumes
   deleted). Subcommands: `db` (same minus the app, detached), `admin EMAIL` (psql variable,
@@ -84,11 +85,11 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   - `otp.ts` — `issueOtp` (6 digits, SHA-256 of `email:code`, 1 h TTL, 60 s resend cooldown,
     invalidates older codes, sends mail), `consumeOtp` (5 attempts, single use, race-safe),
     `issueErrorMessage`.
-  - `mailer.ts` — Resend client (lazy, `RESEND_API_KEY`), `MAIL_FROM` (default
-    `onboarding@resend.dev`); checks the `{ error }` result because the SDK does not throw on API
-    rejections. If `MAIL_OUTBOX_DIR` is set (tests), writes each email as JSON there instead.
-    `email.ts` — contact notification to every active, verified ADMIN's registered email, Reply-To
-    the sender.
+  - `mailer.ts` — `sendMail({ to, subject, text, replyTo })` prints a framed block to stdout after
+    stripping C0/C1 control characters (terminal-escape injection from contact text). If
+    `MAIL_OUTBOX_DIR` is set (tests), writes each email as JSON there instead. `email.ts` — one
+    contact notification addressed to every active, verified ADMIN's email (or a placeholder when
+    there is none), reply-to the sender. OTP text carries `KODE: <6 digits>` (tests match it).
   - `storage.ts` — MinIO client from an env object (`MINIO_*`, defaults match compose): `put`, `get`
     (null when missing), `remove`; creates the bucket lazily. Shared by the app and the seeder.
   - `image.ts` — Sharp → WebP → MinIO key `projects/<uuid>.webp`, `deleteImage`, `readStoredImage`.
@@ -111,7 +112,7 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
    sessions, change revokes all but the current one.
 4. Image upload: multipart → Sharp → WebP → MinIO key `projects/<uuid>.webp` → URL
    `/uploads/projects/<uuid>.webp` in `project_images`; the `/uploads` route proxies from MinIO.
-5. Contact form → `contact_messages` row → Resend notification to admins (failure logged, message kept).
+5. Contact form → `contact_messages` row → notification printed to the terminal (failure logged, message kept).
 
 ## Constraints & conventions
 - **Everything is local and ephemeral.** Docker Postgres + MinIO are recreated and seeded on every
@@ -136,7 +137,7 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
 - **Reviews:** one per user per project; rating 1–5 enforced in the app layer; moderated.
 - **Password rules** live once in `src/lib/auth.ts` and are mirrored by `PasswordField`.
 - **Language:** UI copy, error messages and code comments are Bahasa Indonesia. Harness docs English.
-- **Secrets:** server-only env (`DATABASE_URL`, `RESEND_API_KEY`) never reaches client code; only
+- **Secrets:** server-only env (`DATABASE_URL`, `MINIO_SECRET_KEY`) never reaches client code; only
   `PUBLIC_*` may (none exist today). `.env` is never committed; `.env.example` holds local-only
   defaults and fake `example.test` addresses.
 - Native packages `sharp` and `@prisma/client` are SSR-external in `astro.config.mjs`; keep them so.
@@ -148,7 +149,7 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   instead), dev server on :4399 with MinIO bucket `accent-bali-test`, then `node --test` over
   `tests/unit/*.test.mjs` (pure functions, imports `.ts` via Node type stripping) and
   `tests/e2e/*.test.mjs` (HTTP with cookie jar; OTP codes from `MAIL_OUTBOX_DIR`, email itself
-  not tested — owner decision; empty `RESEND_API_KEY`; fake
+  not tested — owner decision; fake
   `example.test` data). 90 tests, ~8 s. Helpers refuse to run unless `DATABASE_URL` is `*_test`.
   `npm run test:unit` needs no Docker.
 - `npm run build`, `npx tsc --noEmit` (`.ts` only) — 0 errors.

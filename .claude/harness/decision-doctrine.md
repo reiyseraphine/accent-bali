@@ -99,9 +99,9 @@ every other worker running, and lists it in the end-of-sprint report.
 5. **Force-pushing or rewriting history** of `dev` or `main`; destructive operations on data that is
    not disposable local dev data.
 6. **Real external services** (accent-bali). The Docker Postgres and MinIO (wiped on every `./dev.sh`
-   shutdown) are disposable dev data and not covered by this limit. Email goes through the owner's Resend account: agents never
-   send real email on their own initiative (tests use `MAIL_OUTBOX_DIR`), never point
-   `DATABASE_URL` at a non-local database, and never write the Resend key anywhere but `.env`.
+   shutdown) are disposable dev data and not covered by this limit. No email service is used
+   (email is printed to the terminal). Agents never point `DATABASE_URL` at a non-local database
+   and never add a real email or other online service without the owner.
 7. **Every available option breaks a floor rule (§2).**
 
 Decided by agents, not escalated (this used to be reserved; it no longer is):

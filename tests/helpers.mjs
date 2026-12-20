@@ -8,7 +8,7 @@ import pkg from '@prisma/client';
 const { PrismaClient } = pkg;
 
 export const BASE = process.env.BASE_URL;
-// Server uji menulis email ke folder ini alih-alih mengirimnya lewat Resend (lihat src/lib/mailer.ts).
+// Server uji menulis email ke folder ini alih-alih mencetaknya ke terminal (lihat src/lib/mailer.ts).
 export const OUTBOX = process.env.MAIL_OUTBOX_DIR;
 // Setiap berkas uji berjalan di prosesnya sendiri: pid membuat penanda unik antarberkas.
 export const RUN = `${process.env.RUN_ID ?? Date.now().toString(36)}${process.pid.toString(36)}`;
@@ -102,7 +102,7 @@ async function latestOutboxMail(to, subject) {
 export async function latestCode(to, subject) {
   const mail = await latestOutboxMail(to, subject);
   assert.ok(mail, `tidak ada email untuk ${to}`);
-  const m = mail.html.match(/<strong>(\d{6})<\/strong>/);
+  const m = mail.text.match(/KODE: (\d{6})/);
   assert.ok(m, 'email tidak berisi kode 6 digit');
   return m[1];
 }

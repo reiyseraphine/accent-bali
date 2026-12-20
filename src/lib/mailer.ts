@@ -1,57 +1,58 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { Resend } from 'resend';
 
 /**
- * Pengiriman email lewat Resend (https://resend.com).
+ * "Pengiriman" email tanpa layanan email: tidak ada email yang benar-benar dikirim. Setiap email
+ * (kode OTP, notifikasi pesan kontak) dicetak ke terminal tempat website berjalan
+ * (`./dev.sh` / `npm run dev`), lengkap dengan isinya — termasuk kode 6 digit.
  *
- * - Kunci API dibaca dari RESEND_API_KEY di .env — tidak pernah ditulis di kode.
- * - Bila MAIL_OUTBOX_DIR diisi (dipakai pengujian otomatis), email TIDAK dikirim; setiap email
- *   disimpan sebagai berkas JSON di folder itu. Fungsi pengirim tetap terpanggil seperti biasa.
+ * Pengujian otomatis mengisi MAIL_OUTBOX_DIR: email lalu ditulis sebagai berkas JSON di folder itu
+ * (supaya pengujian bisa membaca kode OTP) dan tidak dicetak.
  */
 type Message = {
   to: string | string[];
   subject: string;
-  html: string;
+  text: string;
   replyTo?: string;
 };
 
-let client: Resend | null = null;
-
-function resend(): Resend {
-  const apiKey = import.meta.env.RESEND_API_KEY;
-  if (!apiKey) throw new Error('RESEND_API_KEY belum diisi di .env.');
-  client ??= new Resend(apiKey);
-  return client;
+/**
+ * Buang karakter kendali (kecuali baris baru dan tab) dari teks yang akan dicetak ke terminal.
+ * Isi pesan kontak diketik pengunjung; tanpa ini, urutan escape ANSI di dalamnya bisa mengacak
+ * atau memanipulasi terminal pengembang.
+ */
+function printable(value: string): string {
+  return value.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
 }
 
-export function mailFrom(): string {
-  return import.meta.env.MAIL_FROM || 'Accent Bali <onboarding@resend.dev>';
-}
-
-async function writeToOutbox(dir: string, message: Message & { from: string }) {
+async function writeToOutbox(dir: string, message: Message) {
   await mkdir(dir, { recursive: true });
   const name = `${Date.now()}-${crypto.randomUUID()}.json`;
   await writeFile(path.join(dir, name), JSON.stringify(message, null, 2));
 }
 
-/** Kirim satu email. Melempar Error bila gagal, supaya pemanggil bisa memberi tahu pengguna. */
-export async function sendMail(message: Message) {
-  const full = { from: mailFrom(), ...message };
-
-  const outbox = import.meta.env.MAIL_OUTBOX_DIR;
-  if (outbox) {
-    await writeToOutbox(outbox, full);
-    return;
-  }
-
-  // Resend tidak melempar error untuk penolakan API; hasilnya { data, error }.
-  const { error } = await resend().emails.send(full);
-  if (error) throw new Error(`Resend menolak email (${error.name}): ${error.message}`);
+function printToTerminal(message: Message) {
+  const to = [message.to].flat().map(printable).join(', ');
+  const lines = [
+    '',
+    '┌─ EMAIL (tidak dikirim — hanya dicatat di terminal) ──────────────',
+    `│ Kepada   : ${to}`,
+    ...(message.replyTo ? [`│ Balas ke : ${printable(message.replyTo)}`] : []),
+    `│ Subjek   : ${printable(message.subject)}`,
+    '│',
+    ...printable(message.text).split('\n').map((line) => `│ ${line}`),
+    '└───────────────────────────────────────────────────────────────────',
+    '',
+  ];
+  process.stdout.write(lines.join('\n') + '\n');
 }
 
-export function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
-  );
+/** Catat satu email. Melempar Error bila pencatatan gagal, supaya pemanggil bisa menanganinya. */
+export async function sendMail(message: Message) {
+  const outbox = import.meta.env.MAIL_OUTBOX_DIR;
+  if (outbox) {
+    await writeToOutbox(outbox, message);
+    return;
+  }
+  printToTerminal(message);
 }

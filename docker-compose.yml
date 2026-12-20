@@ -2,7 +2,7 @@
 #   postgres — database aplikasi
 #   minio    — penyimpanan berkas (S3) untuk gambar proyek; konsol di http://localhost:9001
 # ./dev.sh menghapus seluruh isi keduanya (volume) setiap kali dimatikan, lalu mengisi ulang
-# dari seeder saat dinyalakan. Email dikirim lewat Resend, bukan dari container.
+# dari seeder saat dinyalakan. Email tidak dikirim; isinya dicetak di terminal website.
 name: accent-bali
 
 services:

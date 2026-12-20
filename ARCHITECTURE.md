@@ -33,9 +33,9 @@ flowchart TB
       s3[("MinIO · S3<br/>:9000, konsol :9001")]
     end
     devsh["./dev.sh + seeder<br/>buat, isi, hapus saat dimatikan"]
+    term["Terminal ./dev.sh<br/>log email: kode OTP dan notifikasi"]
   end
 
-  resend["Resend<br/>email kode OTP dan notifikasi"]
 
   user -->|HTTP| mw
   user -->|fetch| api
@@ -44,19 +44,19 @@ flowchart TB
   api -->|Prisma| pg
   api -->|"Sharp → WebP"| s3
   files --> s3
-  pages -->|"kode OTP"| resend
-  api -->|"notifikasi pesan"| resend
+  pages -->|"kode OTP"| term
+  api -->|"notifikasi pesan"| term
   devsh -.-> data
 ```
 
 Sistem ini adalah **satu aplikasi** (monolit): halaman web dan API berada di project yang sama dan
-berjalan dalam satu proses Node. Semuanya berjalan di laptop, **kecuali pengiriman email** yang
-memakai layanan online Resend:
+berjalan dalam satu proses Node. **Tidak ada layanan online** — semuanya berjalan di laptop, dan
+email tidak dikirim melainkan dicetak di terminal:
 
 | Bagian | Di mana | Fungsinya |
 |---|---|---|
 | **PostgreSQL** | Container Docker | Seluruh data: akun, sesi login, kode OTP, kategori, proyek, gambar, ulasan, pesan |
-| **Resend** | Layanan online (resend.com) | Mengirim email sungguhan: kode OTP ke email akun yang mendaftar, notifikasi pesan kontak ke email terdaftar setiap admin |
+| **Terminal `./dev.sh`** | Jendela terminal tempat website berjalan | Menampilkan setiap "email": kode OTP untuk akun yang mendaftar/lupa kata sandi, notifikasi pesan kontak untuk admin |
 | **MinIO** | Container Docker | Penyimpanan berkas (S3) untuk gambar proyek (WebP); konsol di http://localhost:9001 |
 
 ---
@@ -71,7 +71,7 @@ memakai layanan online Resend:
 | ORM | Prisma 6 | Penghubung kode TypeScript dengan PostgreSQL |
 | Database | PostgreSQL 16 (Docker) | Penyimpanan data utama |
 | Autentikasi | Buatan sendiri (modul `crypto` bawaan Node) | Hash kata sandi scrypt, sesi login, kode OTP |
-| Email | Resend (paket `resend`) | Kirim kode OTP dan notifikasi pesan kontak |
+| Email | Dicetak ke terminal (`src/lib/mailer.ts`) | Kode OTP dan notifikasi pesan kontak; tidak ada layanan email |
 | Gambar | Sharp | Mengubah unggahan menjadi WebP yang lebih kecil |
 | Penyimpanan berkas | MinIO (paket `minio`) | Menyimpan, membaca, dan menghapus berkas gambar lewat API S3 |
 | Bahasa | TypeScript | Seluruh kode |
@@ -98,7 +98,7 @@ accent-bali/
     │   ├── session.ts     Membuat, membaca, dan menghapus sesi login
     │   ├── login-throttle.ts  Kunci sementara setelah salah kata sandi berulang kali
     │   ├── otp.ts         Membuat, mengirim, dan mencocokkan kode OTP 6 digit
-    │   ├── mailer.ts      Pengiriman email lewat Resend
+    │   ├── mailer.ts      "Email" dicetak ke terminal (tidak dikirim)
     │   ├── email.ts       Isi email notifikasi pesan kontak
     │   ├── storage.ts     Klien MinIO (dipakai website dan seeder)
     │   ├── image.ts       Sharp → WebP → simpan/hapus/baca di MinIO
@@ -161,6 +161,7 @@ seeder cukup diubah untuk mengunggah berkas itu menggantikan gambar sementara.
 | Cookie dicuri lewat JavaScript | Cookie sesi `ab_session` bersifat **HttpOnly** (tidak terbaca JavaScript), `SameSite=Lax`, dan `Secure` saat produksi |
 | Menebak kata sandi | 5 kali salah dalam 15 menit untuk satu email → email itu dikunci 15 menit (kata sandi yang benar pun ditolak). Email tak terdaftar diperlakukan sama. Atur ulang kata sandi lewat email membuka kunci |
 | Menebak kode OTP | Maksimal 5 kali salah per kode, kode berlaku 1 jam, permintaan kode baru dibatasi 1 kali per menit |
+| Teks berbahaya di terminal | Isi pesan kontak dibersihkan dari karakter kendali (urutan escape ANSI) sebelum dicetak ke terminal |
 | Menebak apakah email terdaftar lewat halaman masuk | Email tak terdaftar dan kata sandi salah mendapat pesan dan lama proses yang sama |
 | Kata sandi lama masih dipakai di perangkat lain | Setelah atur ulang kata sandi, semua sesi lama ditutup; setelah ganti kata sandi di profil, semua sesi lain ditutup |
 | Mengakses berkas di luar folder gambar | Alamat `/uploads/` hanya menerima pola nama berkas yang dibuat sistem sendiri (`folder/uuid.webp`) |
@@ -193,12 +194,12 @@ sequenceDiagram
   actor U as Pengguna
   participant W as Website
   participant DB as PostgreSQL
-  participant R as Resend
+  participant T as Terminal ./dev.sh
   U->>W: /daftar — nama, email, kata sandi
   W->>DB: simpan profiles (hash kata sandi, belum terverifikasi)
   W->>DB: simpan otp_codes (hash kode, berlaku 1 jam)
-  W->>R: kirim email berisi kode 6 digit
-  R-->>U: email kode verifikasi
+  W->>T: cetak "email" berisi kode 6 digit
+  T-->>U: pengguna membaca KODE di terminal
   U->>W: /verifikasi — kode 6 digit
   W->>DB: cocokkan hash kode (maks. 5 kali salah)
   alt kode cocok
@@ -229,8 +230,8 @@ pernah berbicara langsung dengan MinIO).
 
 ### 6.7 Pesan kontak
 Pengguna mengirim formulir (email pengirim otomatis terisi email akunnya) → baris baru di
-`contact_messages` → email notifikasi via Resend ke **email terdaftar setiap administrator** aktif,
-dengan Reply-To ke pengirim. Bila email gagal terkirim, pesan tetap tersimpan.
+`contact_messages` → notifikasi dicetak di terminal, ditujukan ke **email terdaftar setiap
+administrator** aktif, dengan alamat balasan pengirim. Bila pencatatan gagal, pesan tetap tersimpan.
 
 ---
 
@@ -306,19 +307,13 @@ berjalan di latar belakang.
 |---|---|---|
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Container PostgreSQL | `accent` / `accent_dev` / `accent_bali` / `5433` |
 | `DATABASE_URL` | Alamat database untuk Prisma; harus cocok dengan empat nilai di atas | — |
-| `RESEND_API_KEY` | Kunci API Resend untuk mengirim email | — (wajib diisi sendiri) |
-| `MAIL_FROM` | Pengirim email | `Accent Bali <onboarding@resend.dev>` |
-| `MAIL_OUTBOX_DIR` | Hanya untuk pengujian: email ditulis ke folder, tidak dikirim | — |
+| `MAIL_OUTBOX_DIR` | Hanya untuk pengujian: email ditulis ke folder, tidak dicetak | — |
 | `MINIO_ENDPOINT`, `MINIO_PORT`, `MINIO_CONSOLE_PORT`, `MINIO_USE_SSL` | Alamat MinIO | `localhost`, `9000`, `9001`, `false` |
 | `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | Login MinIO (lokal) | `accent` / `accent_dev_minio` |
 | `MINIO_BUCKET` | Nama bucket gambar | `accent-bali` |
 
-`.env` tidak pernah masuk Git, dan kunci API **tidak pernah** ditulis di kode. Penerima email tidak
-diatur di `.env`: kode OTP dikirim ke email akun itu sendiri, notifikasi ke email terdaftar admin.
-
-> Dengan pengirim `onboarding@resend.dev`, Resend kemungkinan hanya mengirim ke email pemilik akun
-> Resend. Agar email sampai ke pengguna lain, verifikasi domain sendiri di Resend lalu ganti
-> `MAIL_FROM`.
+`.env` tidak pernah masuk Git. Tidak ada kunci layanan online yang perlu diisi: email tidak dikirim,
+hanya dicetak di terminal.
 
 ---
 
@@ -338,8 +333,8 @@ flowchart TD
 - **Unit** (`tests/unit/`) menguji fungsi murni: syarat & hash kata sandi, slug, UUID, alamat aman.
 - **End-to-end** (`tests/e2e/`) memakai website sungguhan lewat HTTP, persis seperti browser:
   menyimpan cookie, mengirim formulir, membaca kode OTP dari folder email sementara.
-- **Email tidak diuji.** Fungsi pengirim tetap terpanggil, tetapi server uji menulis email ke
-  folder sementara (`MAIL_OUTBOX_DIR`) dan kunci Resend dikosongkan, jadi tidak ada email terkirim.
+- **Isi email tidak diuji.** Fungsi pengirim tetap terpanggil, tetapi server uji menulis email ke
+  folder sementara (`MAIL_OUTBOX_DIR`) alih-alih mencetaknya; pengujian hanya membaca kode OTP.
 - Setiap putaran memberi penanda unik pada datanya (email `…@example.test`, judul proyek), jadi
   data dari putaran sebelumnya tidak mengganggu dan database uji tidak perlu dikosongkan.
 - Pengujian menolak berjalan bila `DATABASE_URL` bukan database `*_test`.
@@ -348,7 +343,8 @@ flowchart TD
 
 Arsitektur ini tidak terikat pada layanan tertentu. Untuk server sungguhan cukup:
 - `DATABASE_URL` diarahkan ke PostgreSQL server,
-- `MAIL_FROM` memakai domain sendiri yang sudah diverifikasi di Resend,
+- pengiriman email sungguhan ditambahkan di `src/lib/mailer.ts` (saat ini email hanya dicetak di
+  terminal — **kode OTP tidak boleh dicetak ke log server produksi**),
 - `MINIO_*` diarahkan ke penyimpanan S3 sungguhan (MinIO, AWS S3, dsb.) yang dicadangkan,
 - siklus "hapus setiap dimatikan" milik `./dev.sh` tidak dipakai — itu hanya untuk pengembangan.
 

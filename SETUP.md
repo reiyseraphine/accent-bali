@@ -166,33 +166,36 @@ Akun dari seeder (hanya untuk lokal):
 | Administrator | `admin@example.test` | `Admin12345` |
 | Pengguna contoh | `anonim1@example.test` … `anonim100@example.test` | `Pengguna123` |
 
-> Alamat `@example.test` tidak bisa menerima email sungguhan. Untuk mencoba kode verifikasi,
-> daftar dengan email Anda sendiri (lihat Langkah 2.3).
+> Website tidak mengirim email sungguhan. Kode verifikasi dan notifikasi pesan kontak **dicetak di
+> terminal** tempat `./dev.sh` berjalan (lihat Langkah 2.3), jadi alamat email apa pun boleh dipakai
+> saat mendaftar.
 
 Konsol MinIO (melihat berkas gambar yang tersimpan): **http://localhost:9001**, login `accent` /
 `accent_dev_minio` (nilai bawaan di `.env.example`).
 
 ---
 
-### Langkah 2.3 — Isi kunci Resend untuk email
+### Langkah 2.3 — Kode verifikasi muncul di terminal
 
-Kode verifikasi dan notifikasi pesan kontak dikirim lewat [Resend](https://resend.com).
+Website tidak memakai layanan email apa pun. Setiap "email" — kode verifikasi pendaftaran, kode lupa
+kata sandi, dan notifikasi pesan kontak untuk admin — dicetak di terminal tempat `./dev.sh` berjalan,
+seperti ini:
 
-1. Daftar di resend.com → menu **API Keys** → **Create API Key** → salin kuncinya (diawali `re_`).
-2. Buka berkas `.env` di VS Code dan isi:
+```
+┌─ EMAIL (tidak dikirim — hanya dicatat di terminal) ──────────────
+│ Kepada   : nama@example.test
+│ Subjek   : Kode verifikasi Accent Bali
+│
+│ Masukkan kode berikut di halaman verifikasi untuk mengaktifkan akun Anda:
+│
+│ KODE: 123456
+│
+│ Kode berlaku selama 1 jam.
+└───────────────────────────────────────────────────────────────────
+```
 
-   ```env
-   RESEND_API_KEY="re_xxxxxxxx"
-   ```
-
-3. Simpan, lalu matikan `./dev.sh` dengan `Ctrl + C` dan jalankan lagi (`.env` dibaca saat menyala).
-
-> **Jangan pernah** menulis kunci ini di kode atau mengirimkannya ke orang lain. Bila terlanjur
-> tersebar, hapus kunci itu di Resend dan buat yang baru.
-
-> Dengan pengirim bawaan `onboarding@resend.dev`, Resend kemungkinan hanya mengirim ke email
-> pemilik akun Resend. Untuk mencoba, daftar di website memakai email itu. Agar email sampai ke
-> pengguna lain, verifikasi domain sendiri di Resend lalu ganti `MAIL_FROM` di `.env`.
+Salin angka setelah `KODE:` ke halaman verifikasi. Tidak ada kunci API atau akun layanan online yang
+perlu diisi.
 
 ---
 
@@ -202,8 +205,8 @@ Seeder sudah membuat administrator `admin@example.test` / `Admin12345` — cukup
 itu. Bila ingin memakai akun Anda sendiri sebagai administrator:
 
 1. Di website, buka **Daftar** → isi nama, email, kata sandi → **Buat akun**.
-2. Buka kotak masuk email Anda, buka email **Kode verifikasi Accent Bali**, salin 6 digit kodenya,
-   lalu masukkan di halaman verifikasi. Anda langsung masuk.
+2. Lihat terminal `./dev.sh`: salin 6 digit setelah `KODE:` (Langkah 2.3), lalu masukkan di halaman
+   verifikasi. Anda langsung masuk.
 3. Di **Terminal baru** (biarkan `./dev.sh` tetap berjalan), jadikan akun itu administrator:
 
    ```bash
@@ -285,12 +288,10 @@ Ganti `POSTGRES_PORT` dan angka port yang sama di `DATABASE_URL` di `.env`, lalu
 Ada website lain (atau `./dev.sh` lain) yang masih berjalan. Tutup dulu, atau jalankan
 `./dev.sh db` lalu `npm run dev -- --port 3000` dan buka `http://localhost:3000`.
 
-**Kode verifikasi tidak datang**
-- Periksa folder spam.
-- Pastikan `RESEND_API_KEY` di `.env` terisi, lalu nyalakan ulang `./dev.sh`. Bila kosong,
-  `./dev.sh` menampilkan peringatan.
-- Buka dashboard Resend → **Emails**: bila email tercatat ditolak, alamat tujuan bukan email
-  pemilik akun Resend (lihat Langkah 2.3) — verifikasi domain sendiri atau daftar memakai email itu.
+**Kode verifikasi tidak muncul**
+Kode tidak dikirim ke email — lihat terminal tempat `./dev.sh` berjalan, cari kotak
+`EMAIL (tidak dikirim …)` dan baris `KODE:`. Bila Anda meminta kode lagi kurang dari 1 menit
+setelahnya, kode baru belum dibuat (ada jeda 1 menit).
 
 **Kode verifikasi ditolak**
 Kode berlaku 1 jam dan hangus setelah 5 kali salah. Kode lama juga tidak berlaku lagi setelah Anda

@@ -1,7 +1,7 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import type { OtpPurpose } from '@prisma/client';
 import { prisma } from './prisma';
-import { escapeHtml, sendMail } from './mailer';
+import { sendMail } from './mailer';
 
 const CODE_TTL_MS = 60 * 60 * 1000; // kode berlaku 1 jam
 const RESEND_COOLDOWN_MS = 60 * 1000; // sama dengan hitung mundur di ResendOtp.astro
@@ -25,7 +25,7 @@ const INTRO: Record<OtpPurpose, string> = {
 export type IssueResult = { ok: true } | { ok: false; reason: 'cooldown' | 'send_failed' };
 
 /**
- * Buat kode 6 digit baru, simpan hash-nya, dan kirim lewat email.
+ * Buat kode 6 digit baru, simpan hash-nya, dan "kirim" lewat email (dicetak ke terminal website).
  * Kode lama untuk email + tujuan yang sama otomatis tidak berlaku lagi.
  */
 export async function issueOtp(email: string, purpose: OtpPurpose): Promise<IssueResult> {
@@ -57,14 +57,10 @@ export async function issueOtp(email: string, purpose: OtpPurpose): Promise<Issu
     await sendMail({
       to: email,
       subject: SUBJECT[purpose],
-      html: `
-        <h2>${escapeHtml(SUBJECT[purpose])}</h2>
-        <p>${escapeHtml(INTRO[purpose])}</p>
-        <p style="font-size:28px;letter-spacing:6px"><strong>${code}</strong></p>
-        <p>Kode berlaku selama 1 jam. Abaikan email ini bila Anda tidak memintanya.</p>`,
+      text: [INTRO[purpose], '', `KODE: ${code}`, '', 'Kode berlaku selama 1 jam.'].join('\n'),
     });
   } catch (err) {
-    console.error('Gagal mengirim email kode OTP:', err instanceof Error ? err.message : err);
+    console.error('Gagal mencatat email kode OTP:', err instanceof Error ? err.message : err);
     return { ok: false, reason: 'send_failed' };
   }
   return { ok: true };
@@ -103,5 +99,5 @@ export function issueErrorMessage(result: IssueResult): string | null {
   if (result.ok) return null;
   return result.reason === 'cooldown'
     ? 'Kode baru baru saja dikirim. Tunggu 1 menit sebelum meminta lagi.'
-    : 'Kode gagal dikirim karena layanan email tidak dapat dihubungi. Coba beberapa saat lagi.';
+    : 'Kode gagal dikirim. Coba beberapa saat lagi.';
 }

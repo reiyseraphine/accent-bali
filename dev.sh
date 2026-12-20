@@ -44,9 +44,6 @@ ensure_env() {
     chmod 600 .env
     echo "dev.sh: .env dibuat dari .env.example."
   fi
-  if ! grep -qE '^RESEND_API_KEY="?re_' .env; then
-    echo "dev.sh: peringatan — RESEND_API_KEY di .env belum diisi: kode verifikasi dan notifikasi email tidak akan terkirim."
-  fi
 }
 
 ensure_dependencies() {
@@ -139,6 +136,7 @@ cmd_all() {
   trap 'exit 130' INT TERM
   start_services
   echo "dev.sh: menjalankan website di ${APP_URL} — tekan Ctrl+C untuk mematikan dan menghapus semuanya."
+  echo "dev.sh: email (kode verifikasi, notifikasi pesan) tidak dikirim — isinya muncul di terminal ini."
   # Di latar depan: Ctrl+C sampai ke npm/Astro dan ke skrip ini sekaligus. Setelah website berhenti
   # (karena Ctrl+C atau karena error), trap EXIT mematikan dan menghapus container.
   npm run dev || true

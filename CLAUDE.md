@@ -17,9 +17,9 @@ that project's backlog, sessions or decisions came with it.
   revision decisions) → `README.md` → `.claude/ARCHITECTURE.md` → this file's general rules.
 - **Stack:** Astro 5 (SSR, `@astrojs/node` standalone) · Hono 4 mounted at `/api` through
   `src/pages/api/[...path].ts` · Prisma 6 · PostgreSQL 16 in local Docker (`docker-compose.yml`,
-  `./dev.sh`) · in-app auth (scrypt passwords, DB sessions, 6-digit email OTP) · email via the Resend SDK
-  (`RESEND_API_KEY` from `.env`) · images in MinIO (S3, Docker) · Sharp (WebP) · Zod. TypeScript, npm.
-  Everything runs locally except email (Resend).
+  `./dev.sh`) · in-app auth (scrypt passwords, DB sessions, 6-digit email OTP) · no email service: every email is
+  printed to the dev-server terminal · images in MinIO (S3, Docker) · Sharp (WebP) · Zod. TypeScript, npm.
+  Everything runs locally; no online service is used.
 - **Architecture explainer for the owner:** root `ARCHITECTURE.md` (Bahasa Indonesia). Keep it in step
   with `.claude/ARCHITECTURE.md` when components or the dev setup change.
 - **Thesis artefacts depend on the code:** the ERD comes from `prisma/schema.prisma` (eight models),
@@ -40,7 +40,7 @@ prisma/schema.prisma     database schema (single source of truth, ERD)
 src/api/index.ts         the whole REST API (Hono): auth middleware, requireAuth/requireAdmin, Zod
 src/middleware.ts        Astro guard: session → profile → locals, /admin, banned, admin redirects
 src/lib/                 auth (password rules, scrypt), session (cookie ↔ sessions table), otp,
-                         mailer (Resend; MAIL_OUTBOX_DIR in tests), email (contact notification), storage (MinIO client), image (Sharp → MinIO), prisma, utils
+                         mailer (prints email to the terminal; MAIL_OUTBOX_DIR in tests), email (contact notification), storage (MinIO client), image (Sharp → MinIO), prisma, utils
 src/pages/uploads/       serves images from MinIO (strict uuid.webp path pattern)
 src/pages/               public, auth, user (profil, aktivitas) and admin/ pages
 src/components/          shared Astro components (PasswordField, OtpBoxes, ResendOtp, Popup, FormGuard…)
@@ -59,7 +59,7 @@ After a schema change, a dev server that was already running keeps the old Prism
 
 ## Project rules
 
-- **Everything runs locally except email; dev data is ephemeral.** `./dev.sh` wipes and recreates
+- **Everything runs locally; dev data is ephemeral.** `./dev.sh` wipes and recreates
   Postgres + MinIO and seeds on every start, and wipes them on Ctrl+C / `./dev.sh down` (owner
   decision 2026-12-21). Seeded logins: `admin@example.test` / `Admin12345`, `anonim1@example.test` /
   `Pengguna123`.
@@ -69,13 +69,15 @@ After a schema change, a dev server that was already running keeps the old Prism
   `.env`'s `DATABASE_URL` ever points off this machine, a hook blocks DB-writing commands. Never
   point `DATABASE_URL` at a non-local database. Schema edits: a hook validates and regenerates
   the client; name any column or table `db push` would drop.
-- **Auth invariants:** never store or log plaintext passwords, session tokens or OTP codes (hash
-  them); compare secrets with `timingSafeEqual`; identical failure message for unknown email and
+- **Auth invariants:** never store or log plaintext passwords or session tokens, and never store OTP
+  codes in plaintext (hash them). The one sanctioned exception: `src/lib/mailer.ts` prints OTP emails
+  to the dev-server terminal (owner decision 2026-12-21, no email service) — no other log, and it
+  must be replaced by real delivery before any production use; compare secrets with `timingSafeEqual`; identical failure message for unknown email and
   wrong password; normalise emails to lowercase before every lookup; password reset revokes all
   sessions; failed logins go through `loginThrottle` (lockout) — never bypass it.
 - **Security boundaries:** every new API route declares its guard (`requireAuth`, `requireAdmin`, or
   public on purpose) and validates input with Zod. Banned users are refused by both the middleware and
-  the API. Server-only env (`DATABASE_URL`, `RESEND_API_KEY`) never reaches client code;
+  the API. Server-only env (`DATABASE_URL`, `MINIO_SECRET_KEY`) never reaches client code;
   only `PUBLIC_*` env may.
 - **Settled product rules (REVISI.md):** projects are never deleted (draft hides them); one review
   per user per project, moderated before it shows; submit buttons are never disabled; typed values
@@ -93,11 +95,11 @@ After a schema change, a dev server that was already running keeps the old Prism
 - Fixtures and demo data are obviously fake: names like "Pengguna Contoh", emails on `example.test`,
   phones in an unassigned range. No real names, NIK/KTP, KK, NPWP, phone, email or bank numbers.
 - Secrets come from env only. `.env` is gitignored; `.env.example` carries the local-only defaults
-  (Docker Postgres, empty `RESEND_API_KEY`) — never a real key. Never write an API key into code,
+  (Docker Postgres, MinIO) — never a real key. Never write an API key into code,
   commands or commits; a key pasted into chat is exposed and must be rotated.
-- Email is real: Resend delivers OTP codes to the account's own address and contact notifications to
-  every admin's registered address. Tests never send mail (`MAIL_OUTBOX_DIR`, empty key) and do not
-  assert on email content — owner decision 2026-12-21; they read OTP codes from the outbox only.
+- No email is ever sent (owner decision 2026-12-21): `sendMail` prints to the terminal after
+  stripping control characters (contact text is user input — terminal-escape injection). Tests set
+  `MAIL_OUTBOX_DIR`, read OTP codes from it, and do not assert on email content.
   A committed secret must be rotated, not just removed.
 
 # Project Harness

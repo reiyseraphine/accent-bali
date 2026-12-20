@@ -174,8 +174,10 @@ diperlakukan sama, dan atur ulang kata sandi lewat email langsung membuka kuncin
 
 **6. Data awal (seeder) dan administrator**
 `scripts/seed.mjs` mengisi data yang terasa seperti website yang sudah lama berjalan: data dari
-folder `temp/` ditambah data sintetis sampai 120 proyek (12 draf), ±500 akun, 12.000 ulasan (tepat 100 per proyek: ±80% disetujui, ±12% menunggu, ±8% ditolak), 300 pesan kontak, dan ±720 gambar sementara di MinIO. Datanya sama setiap kali
-dinyalakan. Email diubah ke domain `example.test` dan pengirim yang bukan akun contoh diganti
+folder `temp/` ditambah data sintetis sampai 120 proyek (12 draf), ±500 akun, 12.000 ulasan (tepat 100 per proyek: ±80% disetujui, ±12% menunggu, ±8% ditolak), 300 pesan kontak, dan ±700 foto proyek (URL foto Wikimedia Commons sesuai kategori, bukan berkas di MinIO). Datanya sama setiap kali
+dinyalakan. Foto proyek contoh ditautkan dari Wikimedia Commons (dengan nama pemotret dan
+lisensinya di keterangan foto); gambar yang diunggah lewat dashboard tetap disimpan di MinIO.
+Email diubah ke domain `example.test` dan pengirim yang bukan akun contoh diganti
 identitas fiktif, sehingga tidak ada data pribadi asli. Akun siap pakai: administrator
 `admin@example.test` / `Admin12345`; semua akun lain memakai kata sandi `Pengguna123`. Akun lain
 bisa dijadikan administrator dengan `./dev.sh admin EMAIL`.

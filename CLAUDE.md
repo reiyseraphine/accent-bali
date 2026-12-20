@@ -45,7 +45,8 @@ src/pages/uploads/       serves images from MinIO (strict uuid.webp path pattern
 src/pages/               public, auth, user (profil, aktivitas) and admin/ pages
 src/components/          shared Astro components (PasswordField, OtpBoxes, ResendOtp, Popup, FormGuard…)
 src/styles/global.css    the design system
-scripts/seed.mjs         seeder: temp/*.json (anonymised) + deterministic synthetic data → DB, images → MinIO
+scripts/seed.mjs         seeder: temp/*.json (anonymised) + deterministic synthetic data → DB
+scripts/seed-images.json curated Wikimedia Commons photo URLs + creator + license (seed images)
 scripts/seed-fixtures.mjs  seeded PRNG + word lists for synthetic users/projects/reviews/messages
 temp/                    seed source exports (gitignored)
 .claude/                 harness: rules, agents, commands, skills, hooks, backlog, runner
@@ -63,8 +64,10 @@ After a schema change, a dev server that was already running keeps the old Prism
 - **Everything runs locally; dev data is ephemeral.** `./dev.sh` wipes and recreates
   Postgres + MinIO and seeds on every start, and wipes them on Ctrl+C / `./dev.sh down` (owner
   decision 2026-12-21). Seed volume: 120 projects, ~500 accounts, 12,000 reviews (100 per project),
-  300 messages, ~720 images, ~6 s. Logins: `admin@example.test` / `Admin12345`; every other account
-  `Pengguna123`. Long admin lists must stay paginated (reviews 25/page, users 50/page).
+  300 messages, ~700 project images as Wikimedia Commons URLs (not MinIO), ~1 s. Logins: `admin@example.test` / `Admin12345`; every other account
+  `Pengguna123`. Long admin lists must stay paginated (reviews 25/page, users 50/page). Image URLs are either
+  `/uploads/...` (MinIO, admin uploads) or external `https://upload.wikimedia.org/...` (seed only);
+  code must handle both and only ever delete MinIO objects for `/uploads/` URLs.
   all of it is disposable dev data, so agents may push the schema, write to the DB and use
   `./dev.sh db|admin`. Starting `./dev.sh` wipes the shared stack, so never start it while the owner's
   session is running. If

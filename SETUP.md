@@ -148,8 +148,8 @@ Setiap kali dijalankan, perintah ini:
 3. menyalakan dua container Docker yang **baru**: **PostgreSQL** (database) dan **MinIO**
    (penyimpanan gambar),
 4. membuat seluruh tabel dari `prisma/schema.prisma`,
-5. mengisi **data awal** (seeder `scripts/seed.mjs`, ±6 detik): data dari folder `temp/` ditambah
-   data contoh sintetis sampai terasa seperti website yang sudah lama berjalan — 120 proyek (12 draf), ±500 akun, 12.000 ulasan (tepat 100 per proyek: ±80% disetujui, ±12% menunggu, ±8% ditolak), 300 pesan kontak, dan ±720 gambar sementara di MinIO,
+5. mengisi **data awal** (seeder `scripts/seed.mjs`, ±1 detik): data dari folder `temp/` ditambah
+   data contoh sintetis sampai terasa seperti website yang sudah lama berjalan — 120 proyek (12 draf), ±500 akun, 12.000 ulasan (tepat 100 per proyek: ±80% disetujui, ±12% menunggu, ±8% ditolak), 300 pesan kontak, dan ±700 foto proyek (URL foto Wikimedia Commons sesuai kategori, bukan berkas di MinIO),
 6. menjalankan website di **http://localhost:4321**.
 
 Tekan **`Ctrl + C`** untuk mematikan **website, database, dan MinIO sekaligus**.
@@ -170,7 +170,10 @@ Akun dari seeder (hanya untuk lokal):
 > terminal** tempat `./dev.sh` berjalan (lihat Langkah 2.3), jadi alamat email apa pun boleh dipakai
 > saat mendaftar.
 
-Konsol MinIO (melihat berkas gambar yang tersimpan): **http://localhost:9001**, login `accent` /
+Foto proyek dari seeder dimuat langsung dari Wikimedia Commons (butuh internet; keterangan di bawah
+foto menyebut pemotret dan lisensinya). Gambar yang Anda unggah lewat dashboard disimpan di MinIO.
+
+Konsol MinIO (melihat berkas gambar yang diunggah): **http://localhost:9001**, login `accent` /
 `accent_dev_minio` (nilai bawaan di `.env.example`).
 
 ---

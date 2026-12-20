@@ -9,7 +9,9 @@
 //     pengirim yang bukan akun contoh diganti identitas fiktif (tidak ada data pribadi asli).
 //   - Data sintetis tambahan (scripts/seed-fixtures.mjs) sampai total 120 proyek, setiap proyek
 //     tepat 100 ulasan dari 100 akun berbeda, ±400 akun tambahan, dan 200 pesan kontak tambahan.
-//   - Gambar sementara di MinIO: setiap proyek 1 sampul bertuliskan judulnya + 3–7 foto galeri.
+//   - Gambar proyek: URL foto berlisensi terbuka dari Wikimedia Commons (scripts/seed-images.json,
+//     sesuai kategori; tidak disalin ke MinIO), 4–8 foto per proyek dengan keterangan pemotret.
+//     Unggahan admin lewat website tetap disimpan di MinIO.
 //   - Akun administrator admin@example.test / Admin12345 (database selalu mulai kosong).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -29,6 +31,7 @@ const storage = createStorage(process.env);
 const rand = createRandom();
 
 const TEMP = path.resolve('temp');
+const SEED_IMAGES = path.resolve('scripts/seed-images.json');
 const ADMIN = { email: 'admin@example.test', password: 'Admin12345', name: 'Administrator' };
 const USER_PASSWORD = 'Pengguna123';
 const TARGET_PROJECTS = 120;
@@ -171,36 +174,51 @@ async function main() {
   await createInChunks(prisma.project, projects.map((p) => ({ ...p, authorId: admin.id })));
   log(`kategori: ${categories.length}, proyek: ${projects.length} (${projects.filter((p) => !p.isPublished).length} draf)`);
 
-  // ── Gambar sementara di MinIO ──────────────────────────────────────────────
-  // Foto galeri dirender sekali lalu diunggah sebagai berkas terpisah per proyek
-  // (menghapus gambar satu proyek tidak memengaruhi proyek lain).
-  const gallery = await Promise.all(
-    PALETTE.map((color, i) => render(placeholderSvg(color, `Foto galeri ${i + 1}`, 'Gambar sementara'))),
-  );
-  const uploads = [];
+  // ── Gambar proyek ──────────────────────────────────────────────────────────
+  // Data seeder memakai URL foto berlisensi terbuka dari Wikimedia Commons (scripts/seed-images.json),
+  // tidak disalin ke MinIO. Gambar yang diunggah admin lewat website tetap disimpan di MinIO.
+  // Kategori tanpa foto di daftar itu memakai gambar sementara buatan sendiri di MinIO.
+  const photos = existsSync(SEED_IMAGES) ? JSON.parse(await readFile(SEED_IMAGES, 'utf8')) : [];
+  const photosOf = (category) => photos.filter((ph) => ph.category === category);
+  const caption = (ph) => `Foto: ${ph.creator} · ${ph.license} · Wikimedia Commons`;
+  const categoryName = new Map(categories.map((c) => [c.id, c.name]));
+
   const imageRows = [];
   const covers = new Map();
+  const placeholders = []; // { key, title, color } untuk kategori tanpa foto
   for (const [i, p] of projects.entries()) {
+    const category = categoryName.get(p.categoryId);
+    const own = photosOf(category);
     const count = rand.int(GALLERY_MIN, GALLERY_MAX);
-    const coverKey = `projects/${randomUUID()}.webp`;
-    uploads.push({ key: coverKey, cover: { title: p.title, color: PALETTE[i % PALETTE.length] } });
-    imageRows.push({ projectId: p.id, url: `/uploads/${coverKey}`, sortOrder: 0, caption: 'Sampul sementara' });
-    covers.set(p.id, `/uploads/${coverKey}`);
-    for (let n = 1; n <= count; n += 1) {
-      const key = `projects/${randomUUID()}.webp`;
-      uploads.push({ key, data: gallery[rand.int(0, gallery.length - 1)] });
-      imageRows.push({ projectId: p.id, url: `/uploads/${key}`, sortOrder: n, caption: 'Gambar sementara' });
+    if (own.length > 0) {
+      // Rumah & villa juga menampilkan foto interior; proyek lain memakai foto kategorinya sendiri.
+      const extra = category === 'Rumah' || category === 'Villa' ? photosOf('Interior') : [];
+      const cover = rand.pick(own);
+      const rest = [...own.filter((ph) => ph !== cover), ...extra];
+      const chosen = [cover, ...rand.sample(rest, Math.min(count, rest.length))];
+      chosen.forEach((ph, sortOrder) =>
+        imageRows.push({ projectId: p.id, url: ph.url, sortOrder, caption: caption(ph) }),
+      );
+      covers.set(p.id, cover.url);
+    } else {
+      for (let n = 0; n <= count; n += 1) {
+        const key = `projects/${randomUUID()}.webp`;
+        placeholders.push({ key, title: n === 0 ? p.title : `Foto galeri ${n}`, color: PALETTE[(i + n) % PALETTE.length] });
+        imageRows.push({ projectId: p.id, url: `/uploads/${key}`, sortOrder: n, caption: 'Gambar sementara' });
+        if (n === 0) covers.set(p.id, `/uploads/${key}`);
+      }
     }
   }
-  await inPool(uploads, UPLOAD_CONCURRENCY, async (u) => {
-    const data = u.data ?? (await render(placeholderSvg(u.cover.color, u.cover.title, 'Gambar sementara')));
-    await storage.put(u.key, data, 'image/webp');
+  await inPool(placeholders, UPLOAD_CONCURRENCY, async (ph) => {
+    await storage.put(ph.key, await render(placeholderSvg(ph.color, ph.title, 'Gambar sementara')), 'image/webp');
   });
   await createInChunks(prisma.projectImage, imageRows);
   await Promise.all(
     [...covers].map(([id, coverUrl]) => prisma.project.update({ where: { id }, data: { coverUrl } })),
   );
-  log(`gambar sementara: ${uploads.length} berkas di MinIO (bucket "${storage.bucket}")`);
+  const external = imageRows.length - placeholders.length;
+  log(`gambar proyek: ${imageRows.length} (${external} foto Wikimedia Commons dari ${photos.length} pilihan, ` +
+    `${placeholders.length} gambar sementara di MinIO)`);
 
   // ── Ulasan: tepat REVIEWS_PER_PROJECT per proyek, dari akun berbeda ─────────
   const projectById = new Map(projects.map((p) => [p.id, p]));

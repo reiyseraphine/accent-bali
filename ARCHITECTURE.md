@@ -39,7 +39,8 @@ flowchart TB
 
   user -->|HTTP| mw
   user -->|fetch| api
-  user -->|gambar| files
+  user -->|"gambar unggahan"| files
+  user -->|"foto contoh seeder"| wiki["Wikimedia Commons<br/>foto contoh (ditautkan)"]
   pages -->|Prisma| pg
   api -->|Prisma| pg
   api -->|"Sharp → WebP"| s3
@@ -57,7 +58,8 @@ email tidak dikirim melainkan dicetak di terminal:
 |---|---|---|
 | **PostgreSQL** | Container Docker | Seluruh data: akun, sesi login, kode OTP, kategori, proyek, gambar, ulasan, pesan |
 | **Terminal `./dev.sh`** | Jendela terminal tempat website berjalan | Menampilkan setiap "email": kode OTP untuk akun yang mendaftar/lupa kata sandi, notifikasi pesan kontak untuk admin |
-| **MinIO** | Container Docker | Penyimpanan berkas (S3) untuk gambar proyek (WebP); konsol di http://localhost:9001 |
+| **MinIO** | Container Docker | Penyimpanan berkas (S3) untuk gambar yang diunggah admin (WebP); konsol di http://localhost:9001 |
+| **Wikimedia Commons** | Internet | Foto contoh untuk proyek dari seeder (hanya ditautkan, tidak disalin) |
 
 ---
 
@@ -85,7 +87,8 @@ accent-bali/
 ├── docker-compose.yml     Definisi container PostgreSQL dan MinIO
 ├── dev.sh                 Satu perintah untuk menyalakan semua layanan + website
 ├── .env.example           Templat konfigurasi (disalin menjadi .env, tidak masuk Git)
-├── scripts/seed.mjs       Seeder: data dari temp/ + data sintetis + gambar sementara ke MinIO
+├── scripts/seed.mjs       Seeder: data dari temp/ + data sintetis
+├── scripts/seed-images.json  Daftar foto contoh: URL Wikimedia Commons + pemotret + lisensi
 ├── scripts/seed-fixtures.mjs  Pembuat data sintetis (kosakata, generator acak ber-seed)
 ├── temp/                  Data sumber seeder (ekspor tabel; tidak masuk Git)
 ├── tests/                 Pengujian otomatis: unit/ dan e2e/ (npm test)
@@ -141,14 +144,14 @@ yang Anda tambahkan di sesi itu saja.
 
 Tujuannya: setiap `./dev.sh` dimulai dengan data yang terasa seperti website yang sudah lama
 berjalan, supaya penyaring, halaman, moderasi, dan kecepatan bisa dicoba dengan volume nyata.
-Angka acak memakai *seed* tetap, jadi datanya **sama persis setiap kali** (±6 detik).
+Angka acak memakai *seed* tetap, jadi datanya **sama persis setiap kali** (±1 detik).
 
 | Data | Isi |
 |---|---|
 | Akun | 1 administrator `admin@example.test` / `Admin12345`; akun contoh dari `temp/` + 400 akun sintetis (±500 total, ±2% dibekukan); semua aktif dengan kata sandi `Pengguna123` |
 | Kategori | 4 kategori dari `temp/` (Rumah, Villa, Komersial, Interior) |
 | Proyek | 7 proyek asli dari `temp/` + 113 sintetis = **120 proyek** (±10% draf), dengan judul, lokasi di Bali, tahun 2008–sekarang, ringkasan, dan nama klien contoh |
-| Gambar | Setiap proyek: 1 sampul bertuliskan judulnya + 3–7 foto galeri, semuanya **gambar sementara** di MinIO |
+| Gambar | 4–8 foto per proyek (tanpa foto ganda dalam satu proyek) dari 107 foto pilihan di `scripts/seed-images.json`, sesuai kategori; rumah dan villa juga diberi foto interior. Foto **ditautkan langsung** dari Wikimedia Commons (berlisensi CC BY/CC BY-SA/CC0/domain publik), keterangannya menyebut pemotret dan lisensi. Kategori tanpa foto memakai gambar sementara buatan sendiri di MinIO |
 | Ulasan | Tepat **100 ulasan per proyek** (12.000 total) dari 100 akun berbeda; rating condong positif; ±80% disetujui, ±12% menunggu, ±8% ditolak |
 | Pesan kontak | 100 dari `temp/` + 200 sintetis (300 total); sebagian menyebut proyek yang ada; yang lama kebanyakan sudah dibaca |
 
@@ -160,8 +163,17 @@ gabungan acak nama depan dan belakang yang umum, nama klien berbentuk "PT … Co
 Karena volumenya besar, daftar yang panjang di dashboard ditampilkan per halaman: moderasi ulasan
 (25 per halaman) dan pengguna (50 per halaman); API `GET /api/reviews` juga dibatasi per halaman.
 
-Tidak ada data pribadi asli yang masuk ke database. Bila gambar proyek asli sudah tersedia,
-seeder cukup diubah untuk mengunggah berkas itu menggantikan gambar sementara.
+Tidak ada data pribadi asli yang masuk ke database.
+
+**Dua jenis alamat gambar.** Kolom `url` di `project_images` (dan `cover_url` proyek) bisa berisi:
+- `/uploads/projects/<uuid>.webp` — gambar yang diunggah admin, tersimpan di MinIO dan disajikan
+  website. Menghapusnya juga menghapus berkasnya di MinIO.
+- `https://upload.wikimedia.org/...` — foto dari seeder, dimuat browser langsung dari Wikimedia
+  Commons (butuh internet). Menghapusnya hanya menghapus baris di database.
+
+Foto dipilih dari judul dan keterangannya di Wikimedia Commons: arsitektur/interior yang relevan,
+tanpa orang yang dapat dikenali. Bila foto proyek asli sudah tersedia, cukup unggah lewat dashboard
+(tersimpan di MinIO) atau ganti daftar di `scripts/seed-images.json`.
 
 ---
 
@@ -294,7 +306,7 @@ flowchart TD
   s3 --> s4["4 · Hapus sisa sesi sebelumnya<br/>docker compose down -v"]
   s4 --> s5["5 · docker compose up -d postgres minio<br/>tunggu keduanya siap"]
   s5 --> s6["6 · prisma db push<br/>buat tabel + Prisma Client"]
-  s6 --> s7["7 · node scripts/seed.mjs ±6 detik<br/>120 proyek, 12.000 ulasan, gambar ke MinIO"]
+  s6 --> s7["7 · node scripts/seed.mjs ±1 detik<br/>120 proyek, 12.000 ulasan, URL foto contoh"]
   s7 --> s8["8 · npm run dev<br/>website di localhost:4321"]
   s8 -->|"Ctrl + C atau website error"| bye["docker compose down -v<br/>semua mati, isi database dan MinIO DIHAPUS"]
 ```

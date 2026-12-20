@@ -68,7 +68,7 @@ if (!project) return Astro.redirect('/admin/proyek');
           <div class="img-grid" id="imgGrid">
             {project.images.map((img) => (
               <figure class="img-item" data-id={img.id} data-url={img.url}>
-                <img src={img.url} alt={img.caption ?? ''} loading="lazy" />
+                <img src={img.url} alt={`Gambar proyek ${project.title}`} loading="lazy" />
                 <span class:list={['cover-tag annot', { hide: project.coverUrl !== img.url }]}>Sampul</span>
                 <div class="img-tools">
                   <button type="button" data-geser="-1" title="Geser ke kiri">←</button>

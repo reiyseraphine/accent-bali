@@ -15,7 +15,7 @@ Putu Merry Suryaputri (220030386).
 | ORM | Prisma 6 |
 | Database | PostgreSQL 16 lokal di Docker (`docker-compose.yml`, `./dev.sh`) |
 | Autentikasi | Buatan sendiri: kata sandi di-hash scrypt, sesi di PostgreSQL (cookie HttpOnly), kode OTP 6 digit lewat email, kunci 15 menit setelah 5 kali salah kata sandi |
-| Penyimpanan berkas | MinIO (penyimpanan S3) di Docker |
+| Penyimpanan berkas | MinIO (penyimpanan S3) di Docker untuk gambar yang diunggah; data seeder memakai URL foto Wikimedia Commons |
 | Optimasi gambar | Sharp (konversi ke WebP) |
 | Email | Tidak dikirim — kode OTP dan notifikasi dicetak di terminal website |
 | Validasi | Zod |
@@ -28,7 +28,8 @@ accent-bali/
 ├── dev.sh                   Nyalakan database + website dalam satu perintah (lihat "Perintah")
 ├── ARCHITECTURE.md          Penjelasan arsitektur sistem
 ├── .env.example             Templat konfigurasi (disalin ke .env)
-├── scripts/seed.mjs         Seeder: data dari temp/ + data sintetis (120 proyek, 12.000 ulasan) + gambar ke MinIO
+├── scripts/seed.mjs         Seeder: data dari temp/ + data sintetis (120 proyek, 12.000 ulasan)
+├── scripts/seed-images.json Daftar foto contoh (URL Wikimedia Commons + pemotret + lisensi) untuk seeder
 ├── scripts/seed-fixtures.mjs Pembuat data sintetis (kosakata, generator acak ber-seed)
 ├── temp/                    Data sumber seeder (ekspor tabel; tidak masuk Git)
 ├── tests/                   Pengujian otomatis (lihat "Pengujian")
@@ -156,7 +157,7 @@ npm run db:generate # buat ulang Prisma Client setelah schema berubah
 > **dihapus** — akun, proyek, ulasan, pesan, dan gambar yang Anda buat selama website berjalan
 > tidak dibawa ke sesi berikutnya.
 >
-> Seeder mengisi data yang terasa seperti website yang sudah lama berjalan: 120 proyek (12 draf), ±500 akun, 12.000 ulasan (tepat 100 per proyek: ±80% disetujui, ±12% menunggu, ±8% ditolak), 300 pesan kontak, dan ±720 gambar sementara di MinIO.
+> Seeder mengisi data yang terasa seperti website yang sudah lama berjalan: 120 proyek (12 draf), ±500 akun, 12.000 ulasan (tepat 100 per proyek: ±80% disetujui, ±12% menunggu, ±8% ditolak), 300 pesan kontak, dan ±700 foto proyek (URL foto Wikimedia Commons sesuai kategori, bukan berkas di MinIO).
 > Data selalu sama setiap kali dinyalakan.
 >
 > Akun dari seeder (hanya untuk lokal): administrator `admin@example.test` / `Admin12345`; semua

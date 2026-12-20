@@ -120,7 +120,7 @@ const labelStatus = {
     {project.images.length > 0 ? (
       <section class="gallery">
         <figure class="lead-shot">
-          <img src={project.images[0].url} alt={project.images[0].caption ?? project.title} id="leadImg" />
+          <img src={project.images[0].url} alt={`Foto proyek ${project.title}`} id="leadImg" />
           {project.images[0].caption && (
             <figcaption class="annot annot-muted">{project.images[0].caption}</figcaption>
           )}

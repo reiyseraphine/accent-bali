@@ -58,9 +58,11 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   Then tops up with deterministic synthetic data from `scripts/seed-fixtures.mjs` (mulberry32,
   fixed seed): +400 accounts (~2% banned), projects up to 120 (~10% drafts), exactly 100 reviews
   per project from distinct authors (~80/12/8% approved/pending/rejected), +200 messages. All
-  accounts verified with `Pengguna123`; adds `admin@example.test` / `Admin12345`. Images: per project
-  1 Sharp-rendered cover with its title + 3–7 gallery copies of a pre-rendered pool, uploaded with
-  concurrency 16 as distinct keys. ~6 s total. Imports `src/lib/auth.ts` and `src/lib/storage.ts`
+  accounts verified with `Pengguna123`; adds `admin@example.test` / `Admin12345`. Images: 4–8 per
+  project picked (no repeats within a project) from `scripts/seed-images.json` — 107 curated
+  Wikimedia Commons photos (CC BY/BY-SA/CC0/PD; standard 1280px thumbnail URLs, hotlinked, not copied
+  to MinIO), by category (houses/villas also get interiors); caption = creator · license. Categories
+  without photos fall back to Sharp-rendered placeholders in MinIO. ~1 s total. Imports `src/lib/auth.ts` and `src/lib/storage.ts`
   via Node type stripping. Skips if data already exists.
 - `src/pages/` — server-rendered Astro pages. Public: `index`, `portfolio/`, `about`, `contact`.
   Auth: `masuk`, `daftar`, `verifikasi`, `lupa-password`, `keluar.ts`, `akun-dibekukan`.
@@ -135,6 +137,10 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
 - **API error contract:** every `:id` route runs `validId` (non-UUID → 404) after the auth guards;
   `onError` maps malformed JSON → 400, Prisma P2025/P2023 → 404, P2002 → 409, P2003 → 400. A 500
   means a real bug. Redirect targets (`?next=`, `?dari=`) go through `safeRedirectPath`.
+- **Image URLs:** `project_images.url` / `projects.cover_url` are `/uploads/...` (MinIO, admin uploads)
+  or external `https://upload.wikimedia.org/...` (seed only). `deleteImage` touches MinIO only for
+  `/uploads/` keys. Wikimedia throttles unidentified scripts hard — never bulk-fetch those URLs from
+  this machine (it got 10-minute IP blocks while curating); the browser loads them normally.
 - **Volume:** the seed is sized like a long-running site (12,000 reviews). Any admin list that can
   grow (reviews, users) is paginated; measured against the seed before the change, the approved
   reviews tab was 38 MB / ~0.95 s, now ~160 KB / ~17 ms. Keep new list pages paginated.

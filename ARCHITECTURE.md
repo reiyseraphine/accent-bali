@@ -7,29 +7,46 @@ disusun: bagian-bagiannya, bagaimana data mengalir, dan bagaimana semuanya dijal
 Panduan pemasangan langkah demi langkah ada di [SETUP.md](./SETUP.md); daftar endpoint API ada di
 [README.md](./README.md).
 
+> Diagram di dokumen ini memakai [Mermaid](https://mermaid.js.org) dan tampil otomatis di GitHub/GitLab.
+> Di VS Code, pasang ekstensi **Markdown Preview Mermaid Support** untuk melihatnya di pratinjau.
+
 ---
 
 ## 1. Gambaran besar
 
-```
-                    ┌──────────────────────────── laptop pengembang ─────────────────────────────┐
-                    │                                                                            │
- Browser ── HTTP ──►│  Website Astro 5 (Node, localhost:4321)                                    │
- (Guest/User/Admin) │   ├─ Halaman .astro (dirender di server)                                   │
-                    │   ├─ Middleware ── baca cookie sesi → profil, peran, status dibekukan      │
-                    │   ├─ /api/*     ──► Hono (REST API) ── Zod (validasi)                      │
-                    │   └─ /uploads/* ──► berkas gambar dari MinIO                               │
-                    │          │                                              │                  │
-                    │          ▼ Prisma ORM                                   ▼ Sharp → WebP     │
-                    │   ┌──────────────────────┐                       ┌──────────────────┐      │
-                    │   │ Docker: PostgreSQL 16 │ ◄── ./dev.sh ──►      │ Docker: MinIO    │      │
-                    │   │ localhost:5433        │   (+ seeder)          │ S3 :9000, UI 9001│      │
-                    │   └──────────────────────┘                       └──────────────────┘      │
-                    └──────────────────────────────────────┬─────────────────────────────────────┘
-                                                           │ internet (HTTPS, RESEND_API_KEY)
-                                                           ▼
-                                              Resend — kirim email kode OTP
-                                              dan notifikasi pesan kontak
+```mermaid
+flowchart TB
+  user["Browser<br/>Guest · User · Admin"]
+
+  subgraph laptop["Laptop pengembang"]
+    subgraph web["Website Astro 5 · Node · localhost:4321"]
+      direction LR
+      mw["Middleware<br/>cookie sesi → profil, peran,<br/>status dibekukan"]
+      pages["Halaman .astro<br/>dirender di server"]
+      api["/api/* → Hono REST API<br/>validasi Zod"]
+      files["/uploads/*<br/>berkas gambar"]
+      mw --> pages
+    end
+    subgraph data["Docker"]
+      direction LR
+      pg[("PostgreSQL 16<br/>localhost:5433")]
+      s3[("MinIO · S3<br/>:9000, konsol :9001")]
+    end
+    devsh["./dev.sh + seeder<br/>buat, isi, hapus saat dimatikan"]
+  end
+
+  resend["Resend<br/>email kode OTP dan notifikasi"]
+
+  user -->|HTTP| mw
+  user -->|fetch| api
+  user -->|gambar| files
+  pages -->|Prisma| pg
+  api -->|Prisma| pg
+  api -->|"Sharp → WebP"| s3
+  files --> s3
+  pages -->|"kode OTP"| resend
+  api -->|"notifikasi pesan"| resend
+  devsh -.-> data
 ```
 
 Sistem ini adalah **satu aplikasi** (monolit): halaman web dan API berada di project yang sama dan
@@ -171,10 +188,25 @@ seeder cukup diubah untuk mengunggah berkas itu menggantikan gambar sementara.
 4. Isi request divalidasi dengan **Zod**; data dibaca/ditulis lewat **Prisma**.
 
 ### 6.3 Daftar dan verifikasi email
-```
-/daftar ── nama, email, kata sandi ──► profiles (password_hash, email_verified_at = kosong)
-                                       └─► otp_codes (hash kode) ──► email kode via Resend
-/verifikasi ── kode 6 digit ──► cocok? ──► email_verified_at diisi ──► sesi dibuat ──► masuk
+```mermaid
+sequenceDiagram
+  actor U as Pengguna
+  participant W as Website
+  participant DB as PostgreSQL
+  participant R as Resend
+  U->>W: /daftar — nama, email, kata sandi
+  W->>DB: simpan profiles (hash kata sandi, belum terverifikasi)
+  W->>DB: simpan otp_codes (hash kode, berlaku 1 jam)
+  W->>R: kirim email berisi kode 6 digit
+  R-->>U: email kode verifikasi
+  U->>W: /verifikasi — kode 6 digit
+  W->>DB: cocokkan hash kode (maks. 5 kali salah)
+  alt kode cocok
+    W->>DB: isi email_verified_at, buat baris sessions
+    W-->>U: cookie ab_session, langsung masuk
+  else kode salah
+    W-->>U: pop-up kode salah
+  end
 ```
 Akun yang belum diverifikasi belum bisa masuk; halaman masuk mengarahkannya ke `/verifikasi`.
 
@@ -241,20 +273,17 @@ database siap.
 
 ### 8.2 `./dev.sh`
 
-```
-./dev.sh
-  │
-  ├─ 1. cek Docker terpasang dan berjalan
-  ├─ 2. buat .env dari .env.example bila belum ada
-  ├─ 3. npm install bila node_modules belum ada
-  ├─ 4. hapus sisa sesi sebelumnya (docker compose down -v)
-  ├─ 5. docker compose up -d postgres minio  →  tunggu keduanya siap
-  ├─ 6. prisma db push  (buat tabel + buat ulang Prisma Client)
-  ├─ 7. node scripts/seed.mjs  (data awal dari temp/ + gambar sementara ke MinIO)
-  └─ 8. npm run dev  (website di localhost:4321, di latar depan)
-           │
-        Ctrl + C ──► website berhenti ──► docker compose down -v ──► semua mati,
-                                          isi database & MinIO DIHAPUS
+```mermaid
+flowchart TD
+  go(["./dev.sh"]) --> s1["1 · Cek Docker terpasang dan berjalan"]
+  s1 --> s2["2 · Buat .env dari .env.example bila belum ada"]
+  s2 --> s3["3 · npm install bila node_modules belum ada"]
+  s3 --> s4["4 · Hapus sisa sesi sebelumnya<br/>docker compose down -v"]
+  s4 --> s5["5 · docker compose up -d postgres minio<br/>tunggu keduanya siap"]
+  s5 --> s6["6 · prisma db push<br/>buat tabel + Prisma Client"]
+  s6 --> s7["7 · node scripts/seed.mjs<br/>data awal dari temp/ + gambar sementara ke MinIO"]
+  s7 --> s8["8 · npm run dev<br/>website di localhost:4321"]
+  s8 -->|"Ctrl + C atau website error"| bye["docker compose down -v<br/>semua mati, isi database dan MinIO DIHAPUS"]
 ```
 
 Bila website berhenti karena error, container juga ikut dimatikan, sehingga tidak ada yang tertinggal
@@ -297,14 +326,13 @@ diatur di `.env`: kode OTP dikirim ke email akun itu sendiri, notifikasi ke emai
 
 `npm test` menjalankan `tests/run.sh`:
 
-```
-npm test
-  ├─ nyalakan Postgres + MinIO (bila belum)
-  ├─ siapkan database accent_bali_test (terpisah dari data pengembangan) + samakan tabel
-  ├─ nyalakan website uji di port 4399 dengan bucket MinIO terpisah (accent-bali-test)
-  │  dan folder email sementara
-  ├─ node --test  →  tests/unit/*.test.mjs  +  tests/e2e/*.test.mjs
-  └─ matikan website uji, hapus folder sementara (container yang tadinya mati dimatikan lagi)
+```mermaid
+flowchart TD
+  t0(["npm test"]) --> t1["Nyalakan Postgres + MinIO bila belum"]
+  t1 --> t2["Siapkan database accent_bali_test<br/>terpisah dari data pengembangan"]
+  t2 --> t3["Website uji di port 4399<br/>bucket MinIO accent-bali-test, folder email sementara"]
+  t3 --> t4["node --test<br/>tests/unit + tests/e2e"]
+  t4 --> t5["Matikan website uji, hapus folder sementara<br/>container yang tadinya mati dimatikan lagi"]
 ```
 
 - **Unit** (`tests/unit/`) menguji fungsi murni: syarat & hash kata sandi, slug, UUID, alamat aman.

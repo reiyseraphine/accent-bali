@@ -120,7 +120,9 @@
       "Bash(./dev.sh db:*)",
       "Bash(./dev.sh status:*)",
       "Bash(./dev.sh logs:*)",
-      "Bash(npx prisma db push:*)"
+      "Bash(npx prisma db push:*)",
+      "Bash(./dev.sh admin:*)",
+      "Bash(./dev.sh down:*)"
     ],
     "deny": [
       "Read(./.env)"

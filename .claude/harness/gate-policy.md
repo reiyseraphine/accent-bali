@@ -55,7 +55,8 @@ its path, then run it in isolation **3 times**. Three clean isolation runs plus 
 sufficient. **But**: if it passes in isolation, diagnose *why* before filing it as flaky.
 
 ## What no gate here can catch
-Anything that needs Supabase or Resend at runtime: sign-up and OTP email, password reset, image upload
-to Storage, contact notification email. Agents list these as owner checks in the item's evidence; they
-are never reported as verified. `typecheck` and `astro check` were brought to 0 errors on 2026-12-21;
-any new error is a regression.
+Runtime flows (sign-up → OTP → login, password reset, upload, contact mail, ban). No committed suite
+covers them; verify them against `./dev.sh db` + `astro dev` (read OTP codes from the Mailpit API,
+`GET http://localhost:8025/api/v1/messages`) and say exactly which flows were exercised.
+
+`typecheck` and `astro check` were brought to 0 errors on 2026-12-21; any new error is a regression.

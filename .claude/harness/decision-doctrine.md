@@ -98,10 +98,10 @@ every other worker running, and lists it in the end-of-sprint report.
    CLAUDE.md data-handling rules.
 5. **Force-pushing or rewriting history** of `dev` or `main`; destructive operations on data that is
    not disposable local dev data.
-6. **The remote Supabase project** (accent-bali). It holds the owner's real accounts and images
-   (Auth and Storage; the database moved to local Docker on 2026-12-21). Agents never change Auth
-   users or email templates or Storage buckets there, and never point `DATABASE_URL` at a non-local
-   database. The local Docker Postgres is disposable dev data and is not covered by this limit.
+6. **Real external services** (accent-bali). Since 2026-12-21 everything runs locally (Docker
+   Postgres, Mailpit, `uploads/`), which is disposable dev data and not covered by this limit.
+   Agents never point `DATABASE_URL` or `SMTP_*` at a non-local service and never send mail to real
+   recipients.
 7. **Every available option breaks a floor rule (§2).**
 
 Decided by agents, not escalated (this used to be reserved; it no longer is):

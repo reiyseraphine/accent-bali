@@ -1,5 +1,4 @@
-import type { User } from '@supabase/supabase-js';
-import { prisma } from './prisma';
+import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 
 /**
  * Tiga syarat kata sandi. Dipakai bersama oleh server (validasi) dan browser
@@ -30,31 +29,47 @@ export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
 }
 
+/** Email disimpan dan dicari selalu dalam huruf kecil tanpa spasi. */
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/* ─────────────────────────────  Hash kata sandi  ───────────────────────────── */
+
+// scrypt bawaan Node: lambat secara sengaja agar tebakan kata sandi mahal.
+const SCRYPT = { N: 16384, r: 8, p: 1, keyLen: 64, saltLen: 16 } as const;
+
+function scryptAsync(password: string, salt: Buffer, options: ScryptOptions): Promise<Buffer> {
+  return new Promise((resolve, reject) =>
+    scrypt(password, salt, SCRYPT.keyLen, options, (err, key) => (err ? reject(err) : resolve(key))),
+  );
+}
+
+/** Format tersimpan: scrypt$N$r$p$salt(base64)$hash(base64). */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(SCRYPT.saltLen);
+  const key = await scryptAsync(password, salt, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64'), key.toString('base64')].join('$');
+}
+
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [scheme, n, r, p, saltB64, keyB64] = stored.split('$');
+  if (scheme !== 'scrypt' || !saltB64 || !keyB64) return false;
+  const expected = Buffer.from(keyB64, 'base64');
+  const actual = await scryptAsync(password, Buffer.from(saltB64, 'base64'), {
+    N: Number(n),
+    r: Number(r),
+    p: Number(p),
+  });
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
 /**
- * Memastikan setiap akun Supabase punya baris di tabel `profiles`.
- *
- * Fungsi inilah yang membuat sistem tidak lagi error ketika akun ditambahkan
- * manual lewat dashboard Supabase: begitu akun tersebut dipakai, profilnya
- * dibuat di sini. Aman dipanggil berulang kali.
+ * Hash palsu untuk email yang tidak terdaftar: verifikasi tetap dijalankan agar
+ * lama respons tidak membocorkan apakah sebuah email terdaftar atau tidak.
  */
-export async function ensureProfile(user: User) {
-  const email = (user.email ?? `${user.id}@tanpa-email.local`).toLowerCase();
-  const fullName =
-    (user.user_metadata?.full_name as string | undefined)?.trim() || email.split('@')[0];
-
-  const existing = await prisma.profile.findUnique({ where: { id: user.id } });
-  if (existing) {
-    if (existing.email === email) return existing;
-    // Email diganti dari dashboard Supabase — samakan dengan data auth.
-    return prisma.profile.update({ where: { id: user.id }, data: { email } });
-  }
-
-  try {
-    return await prisma.profile.create({ data: { id: user.id, email, fullName } });
-  } catch {
-    // Sisa profil lama dengan email sama (akun auth-nya sudah dihapus).
-    // Dibersihkan supaya akun baru dengan email yang sama tetap bisa dipakai.
-    await prisma.profile.deleteMany({ where: { email, NOT: { id: user.id } } });
-    return prisma.profile.create({ data: { id: user.id, email, fullName } });
-  }
+let dummyHash: Promise<string> | null = null;
+export function dummyPasswordHash(): Promise<string> {
+  dummyHash ??= hashPassword(randomBytes(16).toString('hex'));
+  return dummyHash;
 }

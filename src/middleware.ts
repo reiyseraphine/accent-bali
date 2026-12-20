@@ -1,13 +1,12 @@
 import { defineMiddleware } from 'astro:middleware';
-import { supabaseServer } from './lib/supabase';
-import { ensureProfile } from './lib/auth';
+import { profileForToken, SESSION_COOKIE } from './lib/session';
 
 /** Halaman yang tetap boleh dibuka meski akun sedang dibekukan. */
 const ALLOWED_WHEN_BANNED = ['/akun-dibekukan', '/keluar'];
 
 /**
- * Menyisipkan data pengguna ke Astro.locals di setiap request, memastikan
- * profilnya ada, lalu menjaga akses halaman:
+ * Menyisipkan data pengguna dari cookie sesi ke Astro.locals di setiap request,
+ * lalu menjaga akses halaman:
  *   - /admin hanya untuk administrator
  *   - halaman khusus pengguna tidak dibuka administrator
  *   - akun yang dibekukan diarahkan ke halaman pemberitahuan
@@ -21,14 +20,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
   context.locals.email = null;
   context.locals.isBanned = false;
 
-  // Berkas statis dan endpoint API tidak perlu pemeriksaan sesi di sini.
-  if (path.startsWith('/api/') || path.startsWith('/_')) return next();
+  // Berkas statis, gambar unggahan, dan endpoint API tidak perlu pemeriksaan sesi di sini
+  // (API memeriksa sesinya sendiri di src/api/index.ts).
+  if (path.startsWith('/api/') || path.startsWith('/_') || path.startsWith('/uploads/')) return next();
 
-  const supabase = supabaseServer(context.cookies);
-  const { data } = await supabase.auth.getUser();
+  const profile = await profileForToken(context.cookies.get(SESSION_COOKIE)?.value);
 
-  if (data.user) {
-    const profile = await ensureProfile(data.user);
+  if (profile) {
     context.locals.userId = profile.id;
     context.locals.role = profile.role;
     context.locals.fullName = profile.fullName;

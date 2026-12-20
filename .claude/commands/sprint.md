@@ -32,11 +32,11 @@ authority: ratify, decide, review, approve, merge to `dev`, push. Never ask the 
    manifest pointers, profile gate commands, the runner's working rules and definition of done
    (`.claude/harness/runner/run-backlog.js` buildPrompt), and item-specific facts (ports, services,
    files a sibling worker is editing).
-   **Shared database (accent-bali):** one local Docker Postgres (compose project `accent-bali`,
+   **Shared services (accent-bali):** one local Docker Postgres + Mailpit (compose project `accent-bali`,
    started by the lead with `./dev.sh db`) is shared by every worktree. Workers never run
    `./dev.sh down`/`reset` or `docker compose down`, and never run bare `./dev.sh` (it ends with a
    compose down). Only one in-flight item may change `prisma/schema.prisma`; it pushes the schema with
-   `npx prisma db push` and names anything it drops. Supabase (Auth/Storage) stays off-limits (§3.6).
+   `npx prisma db push` and names anything it drops.
    Copy the main checkout's gitignored `.env` into the worktree (mode 600); never print it. Run
    `npm ci` in each new worktree before its first gate.
    **Reports carry no personal-data-shaped strings.** Tell workers to describe fixtures by shape

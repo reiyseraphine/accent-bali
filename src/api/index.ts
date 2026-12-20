@@ -1,8 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { supabaseFromRequest } from '../lib/supabase';
-import { ensureProfile } from '../lib/auth';
+import { profileForToken, tokenFromRequest } from '../lib/session';
 import { uploadOptimizedImage, deleteImage } from '../lib/image';
 import { sendContactNotification } from '../lib/email';
 import { slugify } from '../lib/utils';
@@ -12,7 +11,6 @@ type Ctx = {
     userId: string | null;
     role: 'ADMIN' | 'USER' | null;
     isBanned: boolean;
-    resHeaders: Headers;
   };
 };
 
@@ -21,27 +19,11 @@ const app = new Hono<Ctx>().basePath('/api');
 /* ─────────────────────────  Middleware autentikasi  ───────────────────────── */
 
 app.use('*', async (c, next) => {
-  const resHeaders = new Headers();
-  c.set('resHeaders', resHeaders);
-
-  const supabase = supabaseFromRequest(c.req.raw, resHeaders);
-  const { data } = await supabase.auth.getUser();
-
-  if (data.user) {
-    // ensureProfile menjamin akun yang dibuat manual di Supabase tetap punya profil.
-    const profile = await ensureProfile(data.user);
-    c.set('userId', profile.id);
-    c.set('role', profile.role);
-    c.set('isBanned', profile.isBanned);
-  } else {
-    c.set('userId', null);
-    c.set('role', null);
-    c.set('isBanned', false);
-  }
-
+  const profile = await profileForToken(tokenFromRequest(c.req.raw));
+  c.set('userId', profile?.id ?? null);
+  c.set('role', profile?.role ?? null);
+  c.set('isBanned', profile?.isBanned ?? false);
   await next();
-
-  resHeaders.forEach((value, key) => c.res.headers.append(key, value));
 });
 
 /** Wajib login, dan akun tidak sedang dibekukan. */
@@ -402,7 +384,7 @@ app.post('/contact', requireAuth, async (c) => {
     await sendContactNotification(parsed.data);
   } catch (err) {
     // Pesan tetap tersimpan meski email notifikasi gagal terkirim.
-    console.error('Resend gagal mengirim email:', err);
+    console.error('Email notifikasi pesan kontak gagal dikirim:', err instanceof Error ? err.message : err);
   }
 
   return c.json({ ok: true, id: saved.id }, 201);

@@ -1,5 +1,10 @@
 # Catatan Revisi
 
+> **Catatan (Desember 2026):** Supabase dan Resend tidak dipakai lagi. Database, login, kode OTP,
+> email, dan penyimpanan gambar kini berjalan lokal (lihat [ARCHITECTURE.md](./ARCHITECTURE.md)).
+> Langkah tentang template email Supabase dan `ensureProfile()` di bawah ini adalah riwayat;
+> perilaku yang dijelaskan (kode 6 digit, kirim ulang, pop-up kode salah, dsb.) tetap sama.
+
 Daftar perubahan terhadap permintaan revisi, beserta berkas yang disentuh.
 Nomor mengikuti urutan pada catatan revisi yang diberikan.
 

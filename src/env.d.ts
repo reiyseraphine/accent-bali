@@ -2,12 +2,16 @@
 
 interface ImportMetaEnv {
   readonly DATABASE_URL: string;
-  readonly PUBLIC_SUPABASE_URL: string;
-  readonly PUBLIC_SUPABASE_ANON_KEY: string;
-  readonly SUPABASE_SERVICE_ROLE_KEY: string;
-  readonly RESEND_API_KEY: string;
-  readonly CONTACT_TO_EMAIL: string;
-  readonly CONTACT_FROM_EMAIL: string;
+  /** SMTP untuk email OTP dan notifikasi. Bawaan: Mailpit lokal (localhost:1025). */
+  readonly SMTP_HOST?: string;
+  readonly SMTP_PORT?: string;
+  readonly SMTP_SECURE?: string;
+  readonly SMTP_USER?: string;
+  readonly SMTP_PASS?: string;
+  readonly MAIL_FROM?: string;
+  readonly CONTACT_TO_EMAIL?: string;
+  /** Folder penyimpanan gambar unggahan. Bawaan: ./uploads */
+  readonly UPLOAD_DIR?: string;
 }
 
 interface ImportMeta {

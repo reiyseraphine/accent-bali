@@ -1,6 +1,6 @@
 # Panduan Pemasangan — MacBook Air M1
 
-Panduan ini menganggap laptop Anda **belum terpasang apa pun selain VS Code**. Ikuti berurutan. Perkiraan waktu total: 45–60 menit.
+Panduan ini menganggap laptop Anda **belum terpasang apa pun selain VS Code**. Ikuti berurutan. Perkiraan waktu total: 30–45 menit.
 
 Semua perintah dijalankan di **Terminal**. Cara membukanya: tekan `Cmd + Space`, ketik `Terminal`, tekan Enter. Anda juga bisa memakai terminal bawaan VS Code lewat menu **Terminal → New Terminal**.
 
@@ -107,86 +107,12 @@ docker compose version
 
 ---
 
-## Bagian 2 — Menyiapkan layanan online
+## Bagian 2 — Menjalankan project
 
-Tiga layanan ini gratis dan tidak memerlukan kartu kredit.
+Tidak perlu membuat akun layanan online apa pun. Database, login, email, dan penyimpanan gambar
+semuanya berjalan di laptop Anda sendiri.
 
-### Langkah 2.1 — Buat proyek Supabase (login + penyimpanan gambar)
-
-> Database **tidak** memakai Supabase lagi — database berjalan lokal di Docker (Langkah 3.4).
-> Supabase hanya dipakai untuk login (Auth) dan penyimpanan gambar (Storage).
-
-1. Buka [supabase.com](https://supabase.com) → **Start your project** → daftar dengan akun GitHub atau email.
-2. Klik **New Project**.
-3. Isi:
-   - **Name**: `accent-bali`
-   - **Database Password**: buat kata sandi kuat — **salin dan simpan di tempat aman**, Anda akan memerlukannya sebentar lagi dan tidak bisa dilihat ulang.
-   - **Region**: `Southeast Asia (Singapore)` — paling dekat dari Bali.
-4. Klik **Create new project**. Tunggu ±2 menit sampai proses selesai.
-
-**Ambil kunci API:**
-
-Masuk ke **Project Settings** (ikon gerigi) → **API**. Catat tiga nilai berikut:
-
-| Yang dicari di halaman | Untuk diisi ke |
-|---|---|
-| Project URL | `PUBLIC_SUPABASE_URL` |
-| `anon` `public` key | `PUBLIC_SUPABASE_ANON_KEY` |
-| `service_role` key (klik *Reveal*) | `SUPABASE_SERVICE_ROLE_KEY` |
-
-> `service_role` adalah kunci rahasia dengan akses penuh. Jangan pernah dibagikan atau diunggah ke GitHub.
-
-**Buat tempat penyimpanan gambar:**
-
-1. Menu kiri → **Storage** → **New bucket**.
-2. Nama bucket: `portfolio` (harus persis, huruf kecil semua).
-3. Aktifkan **Public bucket** → **Create bucket**.
-
-**Atur verifikasi email:**
-
-Menu kiri → **Authentication** → **Sign In / Providers** → **Email**.
-
-- **Confirm email** biarkan **menyala** bila Anda ingin memakai alur verifikasi kode 6 digit
-  yang ada di website (halaman `/verifikasi`).
-- Matikan bila ingin akun langsung aktif tanpa verifikasi. Website tetap berjalan; pengguna
-  langsung masuk setelah menekan **Buat akun**.
-
-**Penting — ubah template email agar mengirim KODE, bukan tautan:**
-
-Sistem ini memakai kode 6 digit (kotak-kotak), bukan tautan konfirmasi. Karena itu template
-email Supabase harus diubah:
-
-1. Menu kiri → **Authentication** → **Emails** → tab **Templates**.
-2. Buka template **Confirm signup**, lalu ganti isinya sehingga memakai `{{ .Token }}`:
-
-```html
-<h2>Kode verifikasi Accent Bali</h2>
-<p>Masukkan kode berikut di halaman verifikasi:</p>
-<p style="font-size:28px;letter-spacing:6px"><strong>{{ .Token }}</strong></p>
-<p>Kode berlaku selama 1 jam.</p>
-```
-
-3. Lakukan hal yang sama untuk template **Magic Link** — template inilah yang dipakai
-   fitur **Lupa kata sandi** dan **Ganti kata sandi** di halaman profil.
-
-> Bila langkah ini dilewati, email yang datang hanya berisi tautan dan kotak kode di website
-> tidak akan pernah cocok. Inilah penyebab verifikasi terasa "kadang error".
-
----
-
-### Langkah 2.2 — Buat akun Resend (pengiriman email)
-
-1. Buka [resend.com](https://resend.com) → daftar.
-2. Menu **API Keys** → **Create API Key** → beri nama `accent-bali` → **Add**.
-3. Salin kunci yang muncul (diawali `re_`). **Kunci ini hanya tampil sekali.**
-
-Untuk pengembangan, alamat pengirim `onboarding@resend.dev` sudah bisa dipakai tanpa verifikasi domain — cukup untuk kebutuhan Tugas Akhir.
-
----
-
-## Bagian 3 — Menjalankan project
-
-### Langkah 3.1 — Letakkan folder project
+### Langkah 2.1 — Letakkan folder project
 
 Unduh dan ekstrak `accent-bali.zip`. Pindahkan foldernya ke folder Documents agar mudah dicari.
 
@@ -204,62 +130,11 @@ Pastikan Anda di tempat yang benar:
 ls
 ```
 
-Harus terlihat `package.json`, `prisma`, `src`, dan lainnya.
+Harus terlihat `package.json`, `dev.sh`, `prisma`, `src`, dan lainnya.
 
 ---
 
-### Langkah 3.2 — Pasang dependencies
-
-```bash
-npm install
-```
-
-Proses ini mengunduh semua pustaka yang dibutuhkan (±2–3 menit). Muncul beberapa `warn` itu wajar.
-
----
-
-### Langkah 3.3 — Isi berkas konfigurasi
-
-Salin templat konfigurasi:
-
-```bash
-cp .env.example .env
-```
-
-Buka project di VS Code:
-
-```bash
-code .
-```
-
-> Jika perintah `code` tidak dikenali: buka VS Code, tekan `Cmd + Shift + P`, ketik `shell command`, pilih **Shell Command: Install 'code' command in PATH**, lalu ulangi.
-
-Di VS Code, buka berkas `.env` dan isi dengan nilai yang Anda catat tadi:
-
-```env
-# Bagian database sudah terisi untuk Docker lokal — biarkan apa adanya.
-POSTGRES_USER="accent"
-POSTGRES_PASSWORD="accent_dev"
-POSTGRES_DB="accent_bali"
-POSTGRES_PORT="5433"
-DATABASE_URL="postgresql://accent:accent_dev@localhost:5433/accent_bali?schema=public"
-
-PUBLIC_SUPABASE_URL="https://abcdefgh.supabase.co"
-PUBLIC_SUPABASE_ANON_KEY="eyJhbGciOi..."
-SUPABASE_SERVICE_ROLE_KEY="eyJhbGciOi..."
-
-RESEND_API_KEY="re_xxxxxxxxxx"
-CONTACT_TO_EMAIL="email-anda@contoh.com"
-CONTACT_FROM_EMAIL="onboarding@resend.dev"
-```
-
-Simpan dengan `Cmd + S`.
-
-> Isi `CONTACT_TO_EMAIL` dengan email pribadi Anda dulu supaya bisa menguji apakah notifikasi benar-benar masuk.
-
----
-
-### Langkah 3.4 — Nyalakan database dan website sekaligus
+### Langkah 2.2 — Nyalakan semuanya dengan satu perintah
 
 Pastikan Docker Desktop sudah berjalan, lalu:
 
@@ -267,64 +142,54 @@ Pastikan Docker Desktop sudah berjalan, lalu:
 ./dev.sh
 ```
 
-Satu perintah ini:
-1. menyalakan PostgreSQL di Docker (alamat `localhost:5433`) dan menunggu sampai siap,
-2. membaca `prisma/schema.prisma` dan membuat/menyamakan seluruh tabel
+Pada kali pertama, perintah ini:
+1. membuat berkas konfigurasi `.env` dari `.env.example` (semua nilainya sudah siap pakai),
+2. memasang dependencies (`npm install`, ±2–3 menit; beberapa `warn` itu wajar),
+3. menyalakan dua container Docker: **PostgreSQL** (database) dan **Mailpit** (kotak masuk email),
+4. membaca `prisma/schema.prisma` dan membuat seluruh tabel
    (muncul `Your database is now in sync with your Prisma schema.`),
-3. menjalankan website (`npm run dev`) di **http://localhost:4321**.
+5. menjalankan website di **http://localhost:4321**.
 
-Tekan **`Ctrl + C`** untuk mematikan **website dan database sekaligus**. Data di database tetap
-tersimpan dan muncul lagi saat `./dev.sh` dijalankan berikutnya.
-
-Perintah lain dari `./dev.sh`:
-
-| Perintah | Kegunaan |
-|---|---|
-| `./dev.sh` | Nyalakan database + samakan tabel + jalankan website; `Ctrl + C` mematikan semuanya |
-| `./dev.sh db` | Hanya nyalakan database (tetap berjalan di latar belakang) |
-| `./dev.sh status` | Cek apakah database berjalan |
-| `./dev.sh logs` | Lihat log database |
-| `./dev.sh psql` | Buka konsol SQL |
-| `./dev.sh down` | Matikan database (data tetap tersimpan) |
-| `./dev.sh reset` | **Hapus semua data** lalu mulai dari database kosong |
+Tekan **`Ctrl + C`** untuk mematikan **website, database, dan Mailpit sekaligus**. Data di database
+dan gambar yang diunggah tetap tersimpan dan muncul lagi saat `./dev.sh` dijalankan berikutnya.
 
 > Database sengaja dibiarkan **kosong** — tidak ada kategori, proyek, atau akun bawaan.
 > Semua isi website adalah data yang Anda masukkan sendiri lewat dashboard admin.
 
 ---
 
-### Langkah 3.5 — Buka website
+### Langkah 2.3 — Buka website dan kotak masuk email
 
-Setelah `./dev.sh` menampilkan alamat `http://localhost:4321`, buka alamat itu di browser.
+| Alamat | Isi |
+|---|---|
+| **http://localhost:4321** | Website Accent Bali |
+| **http://localhost:8025** | Mailpit — semua email dari website (kode verifikasi, kode lupa kata sandi, notifikasi pesan kontak) |
 
-Website sudah hidup. Untuk menghentikannya, tekan `Ctrl + C` di Terminal tempat `./dev.sh` berjalan.
-
-> Ingin menjalankan website saja tanpa skrip? Nyalakan database dengan `./dev.sh db`, lalu
-> `npm run dev`. Matikan database dengan `./dev.sh down`.
+Email **tidak benar-benar dikirim** ke internet. Mailpit menangkap semuanya, jadi alamat email apa
+pun boleh dipakai saat mencoba — termasuk alamat contoh seperti `nama@example.test`.
 
 ---
 
-### Langkah 3.6 — Buat akun administrator
+### Langkah 2.4 — Buat akun administrator
 
 Ini langkah terakhir dan penting — tanpa ini Anda tidak bisa masuk ke dashboard.
 
 1. Di website, buka **Daftar** → isi nama, email, kata sandi → **Buat akun**.
-2. Di Terminal baru jalankan `npm run db:studio` — Prisma Studio terbuka di browser.
-3. Pilih tabel **`Profile`** → cari baris dengan email Anda → klik kolom **`role`** → ubah dari
-   `USER` menjadi `ADMIN` → **Save 1 change**.
-4. Kembali ke website, keluar lalu masuk lagi.
+2. Buka **http://localhost:8025**, buka email **Kode verifikasi Accent Bali**, salin 6 digit kodenya,
+   lalu masukkan di halaman verifikasi. Anda langsung masuk.
+3. Di **Terminal baru** (biarkan `./dev.sh` tetap berjalan), jadikan akun itu administrator:
 
-Setelah masuk, administrator **langsung diarahkan ke dashboard** di
+   ```bash
+   ./dev.sh admin email-anda@example.test
+   ```
+
+4. Muat ulang halaman website — menu admin langsung muncul.
+
+Administrator yang masuk **langsung diarahkan ke dashboard** di
 **http://localhost:4321/admin**, bukan ke halaman depan.
 
 Langkah pertama di dashboard: buka menu **Kategori** dan buat minimal satu kategori
 (mis. `Villa`), karena setiap proyek wajib memiliki kategori.
-
-**Menambahkan pengguna secara manual lewat Supabase**
-
-Boleh dilakukan: **Authentication → Users → Add user**. Sistem tidak akan error lagi —
-baris di tabel `profiles` dibuat otomatis saat akun tersebut dipakai pertama kali.
-Bila ingin akun itu langsung bisa masuk, centang **Auto Confirm User** saat membuatnya.
 
 ---
 
@@ -339,16 +204,19 @@ cd ~/Documents/accent-bali
 
 Selesai bekerja: tekan `Ctrl + C`.
 
-Perintah lain yang berguna:
-
 | Perintah | Kegunaan |
 |---|---|
-| `./dev.sh` | Nyalakan database + website; `Ctrl + C` mematikan semuanya |
-| `npm run dev` | Jalankan website saja (database harus sudah menyala: `./dev.sh db`) |
+| `./dev.sh` | Nyalakan database + Mailpit + website; `Ctrl + C` mematikan semuanya |
+| `./dev.sh db` | Hanya nyalakan database dan Mailpit (tetap berjalan di latar belakang) |
+| `./dev.sh admin EMAIL` | Jadikan akun EMAIL sebagai administrator |
+| `./dev.sh status` | Cek container yang berjalan |
+| `./dev.sh logs` | Log database (`./dev.sh logs mailpit` untuk Mailpit) |
+| `./dev.sh psql` | Buka konsol SQL |
+| `./dev.sh down` | Matikan container (data tetap tersimpan) |
+| `./dev.sh reset` | **Hapus semua data dan gambar**, lalu mulai dari database kosong |
+| `npm run dev` | Jalankan website saja (container harus sudah menyala: `./dev.sh db`) |
 | `npm run build` | Build untuk produksi |
 | `npm run db:studio` | Buka Prisma Studio — lihat & edit isi database lewat browser |
-| `npm run db:push` | Terapkan perubahan `schema.prisma` ke database |
-| `npm run db:generate` | Buat ulang Prisma Client setelah `schema.prisma` berubah |
 
 ---
 
@@ -357,26 +225,11 @@ Perintah lain yang berguna:
 Sangat disarankan agar pekerjaan Anda tidak hilang dan progresnya terlacak.
 
 ```bash
-git init
-```
-
-```bash
-git add .
-```
-
-```bash
-git commit -m "Versi awal sistem manajemen portofolio"
-```
-
-Berkas `.env` **tidak akan ikut tersimpan** karena sudah tercantum di `.gitignore` — memang begitu seharusnya, karena berisi kunci rahasia.
-
-Untuk mengunggah ke GitHub: buat repository baru di [github.com](https://github.com) (pilih **Private**), lalu ikuti perintah yang ditampilkan GitHub di bagian *"…or push an existing repository"*.
-
-Setelah itu, biasakan menyimpan setiap kali selesai satu bagian:
-
-```bash
 git add . && git commit -m "Menambahkan fitur moderasi ulasan"
 ```
+
+Berkas `.env` dan folder `uploads/` (gambar yang diunggah) **tidak ikut tersimpan** karena sudah
+tercantum di `.gitignore`.
 
 ---
 
@@ -388,43 +241,43 @@ Jalankan `eval "$(/opt/homebrew/bin/brew shellenv)"`, lalu tutup dan buka ulang 
 **`command not found: npm`**
 Node belum masuk PATH. Jalankan `source ~/.zshrc`, lalu periksa dengan `node -v`.
 
-**`Can't reach database server`**
-Database belum menyala. Buka Docker Desktop, lalu jalankan `./dev.sh`. Periksa juga
-`DATABASE_URL` di `.env` sama dengan contoh di `.env.example`.
-
 **`Docker belum berjalan` saat `./dev.sh`**
 Buka aplikasi Docker Desktop, tunggu ikon paus berhenti bergerak, lalu ulangi.
 
-**Port 5433 sudah dipakai**
-Ganti `POSTGRES_PORT` di `.env` (mis. `5434`) dan angka port yang sama di `DATABASE_URL`, lalu
-jalankan `./dev.sh down` dan `./dev.sh`.
+**`Can't reach database server`**
+Database belum menyala. Jalankan `./dev.sh` (atau `./dev.sh db`). Periksa juga `DATABASE_URL` di
+`.env` sama dengan contoh di `.env.example`.
 
-**Website menampilkan error `supabaseUrl is required`**
-Kunci Supabase di `.env` masih kosong. Isi `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY` dan
-`SUPABASE_SERVICE_ROLE_KEY` (Langkah 2.1 dan 3.3), lalu jalankan ulang `./dev.sh`.
-
-**Gambar gagal diunggah**
-Periksa bucket Supabase bernama persis `portfolio` dan statusnya **Public**. Periksa juga `SUPABASE_SERVICE_ROLE_KEY` sudah terisi.
-
-**Email tidak terkirim**
-Cek `RESEND_API_KEY` benar. Selama masih memakai `onboarding@resend.dev`, Resend hanya mengirim ke alamat email yang terdaftar di akun Resend Anda.
-
-**Sudah `ADMIN` tapi menu Dashboard tidak muncul**
-Keluar lalu masuk kembali. Peran dibaca saat sesi dibuat.
+**Port 5433, 1025, atau 8025 sudah dipakai**
+Ganti `POSTGRES_PORT` (dan angka port yang sama di `DATABASE_URL`), `MAILPIT_SMTP_PORT` (dan
+`SMTP_PORT`), atau `MAILPIT_UI_PORT` di `.env`, lalu jalankan `./dev.sh down` dan `./dev.sh`.
 
 **Port 4321 sudah dipakai**
-Jalankan `npm run dev -- --port 3000`, lalu buka `http://localhost:3000`.
+Ada website lain (atau `./dev.sh` lain) yang masih berjalan. Tutup dulu, atau jalankan
+`./dev.sh db` lalu `npm run dev -- --port 3000` dan buka `http://localhost:3000`.
+
+**Kode verifikasi tidak datang**
+Buka **http://localhost:8025** — semua email ada di sana, tidak di email pribadi Anda. Bila kosong,
+periksa Mailpit berjalan dengan `./dev.sh status`.
+
+**Kode verifikasi ditolak**
+Kode berlaku 1 jam dan hangus setelah 5 kali salah. Kode lama juga tidak berlaku lagi setelah Anda
+meminta kode baru — selalu pakai email paling baru di Mailpit.
+
+**`./dev.sh` gagal dengan pesan tentang kolom `password_hash`**
+Database Anda masih berisi data dari versi lama. Jalankan `./dev.sh reset` (menghapus semua data
+lokal) lalu `./dev.sh`.
+
+**`.env` masih berisi pengaturan Supabase**
+Tidak berbahaya, hanya tidak dipakai. Untuk merapikan: hapus `.env`, lalu jalankan `./dev.sh` —
+berkas baru dibuat dari `.env.example`.
+
+**Gambar gagal diunggah**
+Pastikan folder project bisa ditulisi. Gambar disimpan di folder `uploads/` di dalam project.
 
 **Halaman error setelah mengubah `schema.prisma`**
-Matikan dengan `Ctrl + C`, lalu jalankan `./dev.sh` lagi — tabel disamakan dan Prisma Client dibuat ulang otomatis.
-
-**Kode verifikasi selalu ditolak**
-Template email Supabase masih mengirim tautan. Ubah template **Confirm signup** dan
-**Magic Link** agar memakai `{{ .Token }}` (lihat Langkah 2.1).
-
-**Menambah user manual di Supabase lalu website error**
-Sudah tidak terjadi lagi: profil dibuat otomatis. Bila tetap bermasalah, periksa apakah
-tabel `profiles` sudah ada dengan menjalankan `./dev.sh`.
+Matikan dengan `Ctrl + C`, lalu jalankan `./dev.sh` lagi — tabel disamakan dan Prisma Client dibuat
+ulang otomatis.
 
 **Akun terlanjur dibekukan (banned) dan ingin dibuka**
 Buka dashboard admin → **Pengguna** → klik nama pengguna → **Aktifkan kembali**.

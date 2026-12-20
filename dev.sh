@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Pembantu pengembangan lokal: PostgreSQL di Docker + website Astro.
+# Pembantu pengembangan lokal: PostgreSQL + Mailpit di Docker, lalu website Astro.
 #
-#   ./dev.sh            nyalakan semuanya: container Postgres → tunggu siap → samakan tabel dengan
-#                       prisma/schema.prisma → jalankan website (npm run dev, localhost:4321).
-#                       Tekan Ctrl+C untuk mematikan website DAN container sekaligus.
-#                       Data database tetap tersimpan untuk dinyalakan berikutnya.
-#   ./dev.sh db         hanya nyalakan database (tetap berjalan di latar belakang) + samakan tabel
-#   ./dev.sh status     lihat apakah container berjalan
-#   ./dev.sh logs       100 baris log terakhir container
-#   ./dev.sh psql       buka konsol SQL ke database lokal
-#   ./dev.sh down       matikan container (data tetap tersimpan)
-#   ./dev.sh reset      HAPUS seluruh isi database lokal lalu nyalakan ulang dalam keadaan kosong
+#   ./dev.sh              nyalakan semuanya: container Postgres & Mailpit → tunggu database siap →
+#                         samakan tabel dengan prisma/schema.prisma → jalankan website (npm run dev).
+#                         Tekan Ctrl+C untuk mematikan website DAN semua container sekaligus.
+#                         Data database dan gambar unggahan tetap tersimpan.
+#   ./dev.sh db           hanya nyalakan container (tetap berjalan di latar belakang) + samakan tabel
+#   ./dev.sh admin EMAIL  jadikan akun EMAIL sebagai administrator
+#   ./dev.sh status       lihat container yang berjalan
+#   ./dev.sh logs [svc]   100 baris log terakhir (postgres atau mailpit; bawaan postgres)
+#   ./dev.sh psql         buka konsol SQL ke database lokal
+#   ./dev.sh down         matikan container (data tetap tersimpan)
+#   ./dev.sh reset        HAPUS seluruh isi database lokal dan gambar unggahan, lalu mulai kosong
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
-readonly SERVICE="postgres"
 readonly WAIT_TIMEOUT_SECONDS=60
 readonly APP_URL="http://localhost:4321"
 
 usage() {
-  echo "pemakaian: $0 [db|status|logs|psql|down|reset]" >&2
+  echo "pemakaian: $0 [db|admin EMAIL|status|logs [postgres|mailpit]|psql|down|reset]" >&2
   exit 2
 }
 
@@ -35,12 +35,15 @@ require_docker() {
   fi
 }
 
-# .env dibuat dari templat bila belum ada; nilai Supabase dan Resend tetap harus diisi sendiri.
+# .env dibuat dari templat bila belum ada. Semua nilai bawaannya sudah siap untuk lokal.
 ensure_env() {
   if [[ ! -f .env ]]; then
     cp .env.example .env
     chmod 600 .env
-    echo "dev.sh: .env dibuat dari .env.example — isi kunci Supabase dan Resend agar login dan email berfungsi."
+    echo "dev.sh: .env dibuat dari .env.example."
+  elif grep -q '^PUBLIC_SUPABASE_URL=' .env; then
+    echo "dev.sh: catatan — .env Anda masih berisi pengaturan Supabase lama yang tidak dipakai lagi."
+    echo "        Aplikasi tetap jalan. Untuk merapikan: hapus .env lalu jalankan ./dev.sh lagi."
   fi
 }
 
@@ -51,14 +54,22 @@ ensure_dependencies() {
   fi
 }
 
-# Docker Compose membaca .env sendiri untuk POSTGRES_*; nilai bawaan ada di docker-compose.yml.
+# Docker Compose membaca .env sendiri untuk POSTGRES_* dan MAILPIT_*; bawaannya di docker-compose.yml.
 compose() {
   docker compose "$@"
 }
 
+env_value() {
+  local line
+  line=$(grep -E "^$1=" .env 2>/dev/null | tail -1 || true)
+  line="${line#*=}"
+  line="${line//\"/}"
+  echo "${line:-$2}"
+}
+
 wait_until_healthy() {
   local container status waited=0
-  container=$(compose ps -q "$SERVICE")
+  container=$(compose ps -q postgres)
   while (( waited < WAIT_TIMEOUT_SECONDS )); do
     status=$(docker inspect -f '{{.State.Health.Status}}' "$container" 2>/dev/null || echo "starting")
     if [[ "$status" == "healthy" ]]; then
@@ -71,62 +82,83 @@ wait_until_healthy() {
   exit 1
 }
 
-# Nyalakan Postgres dan samakan tabel. Dipakai oleh ./dev.sh, ./dev.sh db dan ./dev.sh reset.
-start_database() {
+# Nyalakan Postgres + Mailpit dan samakan tabel. Dipakai oleh ./dev.sh, ./dev.sh db dan ./dev.sh reset.
+start_services() {
   require_docker
   ensure_env
   ensure_dependencies
-  compose up -d "$SERVICE"
+  compose up -d postgres mailpit
   wait_until_healthy
-  echo "dev.sh: Postgres siap di localhost:${POSTGRES_PORT:-5433}."
+  echo "dev.sh: Postgres siap di localhost:$(env_value POSTGRES_PORT 5433)."
+  echo "dev.sh: kotak masuk email (Mailpit) di http://localhost:$(env_value MAILPIT_UI_PORT 8025)"
   node_modules/.bin/prisma db push
 }
 
 shutdown_all() {
   trap - EXIT INT TERM
   echo
-  echo "dev.sh: mematikan website dan database…"
+  echo "dev.sh: mematikan website, database, dan Mailpit…"
   compose down
-  echo "dev.sh: semua sudah mati. Data database tetap tersimpan."
+  echo "dev.sh: semua sudah mati. Data database dan gambar tetap tersimpan."
 }
 
 cmd_all() {
-  start_database
+  start_services
   trap shutdown_all EXIT
   trap 'exit 130' INT TERM
   echo "dev.sh: menjalankan website di ${APP_URL} — tekan Ctrl+C untuk mematikan semuanya."
   # Di latar depan: Ctrl+C sampai ke npm/Astro dan ke skrip ini sekaligus. Setelah website berhenti
-  # (karena Ctrl+C atau karena error), trap EXIT mematikan container.
+  # (karena Ctrl+C atau karena error), trap EXIT mematikan semua container.
   npm run dev || true
+}
+
+cmd_admin() {
+  local email="${1:-}"
+  if [[ -z "$email" ]]; then
+    echo "pemakaian: $0 admin EMAIL" >&2
+    exit 2
+  fi
+  require_docker
+  # Email dikirim sebagai variabel psql (:'email'), bukan disambung ke SQL — aman dari injeksi.
+  local updated
+  updated=$(compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -v email="$1" -f -' _ "$email" <<'SQL'
+UPDATE profiles SET role = 'ADMIN', updated_at = now() WHERE email = lower(:'email') RETURNING email;
+SQL
+)
+  if [[ -z "$updated" ]]; then
+    echo "Akun dengan email itu belum ada. Daftar dulu di website, lalu ulangi." >&2
+    exit 1
+  fi
+  echo "dev.sh: akun tersebut sekarang administrator. Keluar lalu masuk lagi di website."
 }
 
 cmd_reset() {
   require_docker
-  read -r -p "Semua data di database LOKAL akan dihapus. Ketik 'hapus' untuk lanjut: " answer
+  read -r -p "Semua data database LOKAL dan gambar unggahan akan dihapus. Ketik 'hapus' untuk lanjut: " answer
   if [[ "$answer" != "hapus" ]]; then
     echo "Dibatalkan."
     exit 1
   fi
   compose down -v
-  start_database
+  local uploads
+  uploads=$(env_value UPLOAD_DIR uploads)
+  # Hanya folder bernama sederhana di dalam project yang boleh dihapus otomatis.
+  if [[ "$uploads" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ && "$uploads" != ".." ]]; then
+    rm -rf "./$uploads"
+  else
+    echo "dev.sh: UPLOAD_DIR ($uploads) bukan folder sederhana di dalam project — gambar tidak dihapus otomatis."
+  fi
+  start_services
   echo "dev.sh: database kosong siap. Jalankan ./dev.sh untuk menyalakan website."
 }
 
-# POSTGRES_PORT dari .env (bila ada) dipakai untuk pesan di atas.
-if [[ -f .env ]]; then
-  port_line=$(grep -E '^POSTGRES_PORT=' .env | tail -1 || true)
-  if [[ -n "$port_line" ]]; then
-    POSTGRES_PORT="${port_line#POSTGRES_PORT=}"
-    POSTGRES_PORT="${POSTGRES_PORT//\"/}"
-  fi
-fi
-
 case "${1:-}" in
   "")     cmd_all ;;
-  db)     start_database; echo "dev.sh: database tetap berjalan. Matikan dengan ./dev.sh down." ;;
+  db)     start_services; echo "dev.sh: layanan tetap berjalan. Matikan dengan ./dev.sh down." ;;
+  admin)  cmd_admin "${2:-}" ;;
   status) require_docker; compose ps ;;
-  logs)   require_docker; compose logs --tail 100 "$SERVICE" ;;
-  psql)   require_docker; compose exec "$SERVICE" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' ;;
+  logs)   require_docker; compose logs --tail 100 "${2:-postgres}" ;;
+  psql)   require_docker; compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' ;;
   down)   require_docker; compose down ;;
   reset)  cmd_reset ;;
   *)      usage ;;

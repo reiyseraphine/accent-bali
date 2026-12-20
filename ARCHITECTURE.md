@@ -12,36 +12,32 @@ Panduan pemasangan langkah demi langkah ada di [SETUP.md](./SETUP.md); daftar en
 ## 1. Gambaran besar
 
 ```
-                          ┌──────────────────────────── laptop pengembang ───────────────────────────┐
-                          │                                                                           │
- Browser ──── HTTP ──────►│  Website Astro 5 (Node, localhost:4321)                                   │
- (Guest / User / Admin)   │   ├─ Halaman (.astro, dirender di server)                                │
-                          │   ├─ Middleware  ── cek sesi, peran, akun dibekukan                       │
-                          │   └─ /api/*  ──► Hono (REST API) ── Zod (validasi)                        │
-                          │                      │                                                    │
-                          │                      ▼ Prisma ORM                                         │
-                          │   ┌───────────────────────────────────────────┐                           │
-                          │   │ Docker: PostgreSQL 16 (localhost:5433)     │  ◄── ./dev.sh             │
-                          │   │ volume accent-bali_postgres-data          │                           │
-                          │   └───────────────────────────────────────────┘                           │
-                          └──────────────┬───────────────────────────┬────────────────────────────────┘
-                                         │ internet                  │ internet
-                                         ▼                           ▼
-                          Supabase (Auth + Storage)          Resend (email notifikasi)
-                          login, kode OTP, gambar proyek
+                    ┌─────────────────────────────── laptop pengembang ──────────────────────────────┐
+                    │                                                                                │
+ Browser ── HTTP ──►│  Website Astro 5 (Node, localhost:4321)                                        │
+ (Guest/User/Admin) │   ├─ Halaman .astro (dirender di server)                                       │
+                    │   ├─ Middleware ── baca cookie sesi → profil, peran, status dibekukan          │
+                    │   ├─ /api/*     ──► Hono (REST API) ── Zod (validasi)                          │
+                    │   └─ /uploads/* ──► berkas gambar dari folder uploads/                         │
+                    │          │                          │                        │                 │
+                    │          ▼ Prisma ORM               ▼ SMTP (Nodemailer)      ▼ Sharp → WebP    │
+                    │   ┌──────────────────────┐  ┌──────────────────────┐  ┌──────────────────┐     │
+                    │   │ Docker: PostgreSQL 16 │  │ Docker: Mailpit       │  │ folder uploads/  │     │
+                    │   │ localhost:5433        │  │ SMTP :1025, UI :8025  │  │ (disk lokal)     │     │
+                    │   └──────────────────────┘  └──────────────────────┘  └──────────────────┘     │
+                    │                ▲ semua dinyalakan/dimatikan oleh ./dev.sh                     │
+                    └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 Sistem ini adalah **satu aplikasi** (monolit): halaman web dan API berada di project yang sama dan
-berjalan dalam satu proses Node. Hanya tiga hal berada di luar proses itu:
+berjalan dalam satu proses Node. **Tidak ada layanan online yang dibutuhkan** — semuanya berjalan
+di laptop:
 
 | Bagian | Di mana | Fungsinya |
 |---|---|---|
-| **PostgreSQL** | Container Docker di laptop sendiri | Menyimpan seluruh data: profil, kategori, proyek, gambar, ulasan, pesan |
-| **Supabase** | Layanan online | Login (Auth): daftar, masuk, kode OTP 6 digit, ganti kata sandi; dan penyimpanan file gambar (Storage, bucket `portfolio`) |
-| **Resend** | Layanan online | Mengirim email notifikasi saat ada pesan kontak baru |
-
-> Sejak perubahan ini, **database tidak lagi di Supabase**. Supabase hanya dipakai untuk login dan
-> penyimpanan gambar. Data lama yang ada di database Supabase tidak ikut dipindahkan.
+| **PostgreSQL** | Container Docker | Seluruh data: akun, sesi login, kode OTP, kategori, proyek, gambar, ulasan, pesan |
+| **Mailpit** | Container Docker | Menangkap semua email (kode OTP, notifikasi pesan kontak) dan menampilkannya di http://localhost:8025. Tidak ada email yang benar-benar terkirim ke internet |
+| **Folder `uploads/`** | Disk laptop, di dalam project | Berkas gambar proyek (WebP) |
 
 ---
 
@@ -54,10 +50,9 @@ berjalan dalam satu proses Node. Hanya tiga hal berada di luar proses itu:
 | Validasi | Zod | Memeriksa setiap data yang masuk ke API |
 | ORM | Prisma 6 | Penghubung kode TypeScript dengan PostgreSQL |
 | Database | PostgreSQL 16 (Docker) | Penyimpanan data utama |
-| Autentikasi | Supabase Auth | Akun, sesi (cookie), kode OTP email |
-| Penyimpanan file | Supabase Storage | File gambar proyek (WebP) |
+| Autentikasi | Buatan sendiri (modul `crypto` bawaan Node) | Hash kata sandi scrypt, sesi login, kode OTP |
+| Email | Nodemailer (SMTP) + Mailpit | Kirim kode OTP dan notifikasi; Mailpit menangkapnya saat pengembangan |
 | Gambar | Sharp | Mengubah unggahan menjadi WebP yang lebih kecil |
-| Email | Resend | Notifikasi pesan kontak |
 | Bahasa | TypeScript | Seluruh kode |
 
 ---
@@ -66,22 +61,26 @@ berjalan dalam satu proses Node. Hanya tiga hal berada di luar proses itu:
 
 ```
 accent-bali/
-├── docker-compose.yml     Definisi container PostgreSQL
-├── dev.sh                 Satu perintah untuk menyalakan database + website
+├── docker-compose.yml     Definisi container PostgreSQL dan Mailpit
+├── dev.sh                 Satu perintah untuk menyalakan semua layanan + website
 ├── .env.example           Templat konfigurasi (disalin menjadi .env, tidak masuk Git)
+├── uploads/               Gambar yang diunggah (dibuat otomatis, tidak masuk Git)
 ├── prisma/schema.prisma   Struktur database — sumber ERD laporan
 └── src/
     ├── middleware.ts      Penjaga akses halaman
     ├── api/index.ts       Seluruh REST API (Hono)
     ├── lib/
     │   ├── prisma.ts      Koneksi database (satu instance untuk seluruh aplikasi)
-    │   ├── supabase.ts    Klien login (berbasis cookie) dan klien Storage (service role)
-    │   ├── auth.ts        Syarat kata sandi + pembuatan profil otomatis (ensureProfile)
-    │   ├── image.ts       Sharp → WebP → Supabase Storage
-    │   ├── email.ts       Notifikasi via Resend
+    │   ├── auth.ts        Syarat kata sandi, hash & cek kata sandi (scrypt)
+    │   ├── session.ts     Membuat, membaca, dan menghapus sesi login
+    │   ├── otp.ts         Membuat, mengirim, dan mencocokkan kode OTP 6 digit
+    │   ├── mailer.ts      Pengiriman email lewat SMTP
+    │   ├── email.ts       Isi email notifikasi pesan kontak
+    │   ├── image.ts       Sharp → WebP → simpan/hapus/baca di folder uploads/
     │   └── utils.ts       Slug dan format tanggal
     ├── pages/             Halaman publik, login, pengguna, dan admin/
-    │   └── api/[...path].ts  Meneruskan semua request /api/* ke Hono
+    │   ├── api/[...path].ts      Meneruskan semua request /api/* ke Hono
+    │   └── uploads/[...path].ts  Menyajikan berkas gambar
     ├── components/        Komponen bersama (PasswordField, OtpBoxes, Popup, FormGuard, …)
     ├── layouts/           MainLayout (publik) dan AdminLayout (dashboard)
     └── styles/global.css  Design system: warna, jarak, kelas bersama
@@ -92,22 +91,18 @@ accent-bali/
 ## 4. Database
 
 Struktur database ditulis di `prisma/schema.prisma` dan menjadi satu-satunya sumber kebenaran.
-Enam tabel:
+Delapan tabel:
 
-| Tabel | Isi | Relasi penting |
+| Tabel | Isi | Catatan penting |
 |---|---|---|
-| `profiles` | Data tambahan akun: nama, email, peran (`USER`/`ADMIN`), status dibekukan | `id` sama dengan id akun di Supabase Auth |
+| `profiles` | Akun: nama, email, **hash** kata sandi, waktu verifikasi email, peran (`USER`/`ADMIN`), status dibekukan | Email selalu huruf kecil dan unik. Kata sandi asli tidak pernah disimpan |
+| `sessions` | Sesi login yang aktif | Menyimpan **hash** token, bukan token aslinya; berlaku 7 hari dan diperpanjang otomatis saat dipakai |
+| `otp_codes` | Kode OTP 6 digit | Menyimpan **hash** kode; berlaku 1 jam, sekali pakai, hangus setelah 5 kali salah |
 | `categories` | Kategori proyek (mis. Villa) | Satu kategori → banyak proyek |
-| `projects` | Proyek portofolio; `is_published` menentukan tampil/draf | Milik satu kategori; punya banyak gambar dan ulasan |
-| `project_images` | Galeri gambar proyek (alamat file di Storage) | Terhapus otomatis bila proyeknya terhapus |
+| `projects` | Proyek portofolio; `is_published` menentukan tampil/draf | Proyek tidak pernah dihapus |
+| `project_images` | Galeri gambar proyek (alamat `/uploads/...`) | Terhapus otomatis bila proyeknya terhapus |
 | `reviews` | Bintang 1–5 + komentar, status `PENDING`/`APPROVED`/`REJECTED` | Satu pengguna hanya satu ulasan per proyek |
 | `contact_messages` | Pesan dari formulir kontak | `author_id` agar pengguna bisa melihat riwayat pesannya |
-
-**Mengapa `profiles` terpisah dari akun login?** Akun (email, kata sandi, sesi) disimpan Supabase
-Auth di internet, sedangkan peran dan data lain disimpan di database lokal. Keduanya dihubungkan
-lewat `id` yang sama. Baris `profiles` dibuat otomatis oleh `ensureProfile()` saat akun pertama kali
-dipakai, sehingga database lokal yang baru (kosong) langsung bisa dipakai dengan akun Supabase yang
-sudah ada — profilnya akan dibuat ulang saat login, dengan peran awal `USER`.
 
 **Perubahan struktur tabel**: ubah `schema.prisma`, lalu jalankan `./dev.sh` — Prisma menyamakan
 tabel di database lokal (`prisma db push`). Tidak ada berkas migrasi; database lokal boleh dikosongkan
@@ -115,38 +110,65 @@ kapan saja dengan `./dev.sh reset`.
 
 ---
 
-## 5. Alur data
+## 5. Keamanan login
 
-### 5.1 Membuka halaman
-1. Browser meminta halaman, mis. `/portfolio`.
-2. **Middleware** (`src/middleware.ts`) membaca cookie sesi lewat Supabase Auth, memastikan baris
-   `profiles` ada, lalu menyimpan `userId`, `role`, dan status dibekukan untuk halaman itu.
-3. Middleware menjaga akses: `/admin` hanya untuk admin, akun dibekukan diarahkan ke
-   `/akun-dibekukan`, admin diarahkan dari `/profil` dan `/aktivitas` ke `/admin`.
-4. Halaman `.astro` mengambil data lewat Prisma dari PostgreSQL lalu dikirim sebagai HTML.
-
-### 5.2 Memanggil API
-1. Script di browser memanggil `fetch('/api/...')`.
-2. `src/pages/api/[...path].ts` meneruskannya ke aplikasi **Hono** (`src/api/index.ts`).
-3. Hono memeriksa sesi sendiri, lalu tiap endpoint dijaga `requireAuth` (wajib masuk dan tidak
-   dibekukan) dan/atau `requireAdmin` (wajib admin).
-4. Isi request divalidasi dengan **Zod**; data dibaca/ditulis lewat **Prisma**.
-
-### 5.3 Login dan kode OTP
-Daftar, masuk, verifikasi email, dan lupa/ganti kata sandi ditangani **Supabase Auth**. Kode 6 digit
-dikirim oleh Supabase sesuai template email (`{{ .Token }}`, lihat SETUP.md Langkah 2.1).
-
-### 5.4 Unggah gambar proyek
-Admin mengunggah → **Sharp** mengubah ke WebP → file disimpan di **Supabase Storage** (bucket
-`portfolio`) → alamat file disimpan di tabel `project_images` (PostgreSQL lokal).
-
-### 5.5 Pesan kontak
-Pengguna mengirim formulir → baris baru di `contact_messages` → **Resend** mengirim email notifikasi
-ke `CONTACT_TO_EMAIL`.
+| Ancaman | Cara sistem menahannya |
+|---|---|
+| Database bocor | Kata sandi disimpan sebagai hash **scrypt** dengan salt acak per akun; token sesi dan kode OTP disimpan sebagai hash SHA-256. Isi database tidak bisa langsung dipakai untuk masuk |
+| Cookie dicuri lewat JavaScript | Cookie sesi `ab_session` bersifat **HttpOnly** (tidak terbaca JavaScript), `SameSite=Lax`, dan `Secure` saat produksi |
+| Menebak kode OTP | Maksimal 5 kali salah per kode, kode berlaku 1 jam, permintaan kode baru dibatasi 1 kali per menit |
+| Menebak apakah email terdaftar lewat halaman masuk | Email tak terdaftar dan kata sandi salah mendapat pesan dan lama proses yang sama |
+| Kata sandi lama masih dipakai di perangkat lain | Setelah atur ulang kata sandi, semua sesi lama ditutup; setelah ganti kata sandi di profil, semua sesi lain ditutup |
+| Mengakses berkas di luar folder gambar | Alamat `/uploads/` hanya menerima pola nama berkas yang dibuat sistem sendiri (`folder/uuid.webp`) |
 
 ---
 
-## 6. Peran dan aturan akses
+## 6. Alur data
+
+### 6.1 Membuka halaman
+1. Browser meminta halaman, mis. `/portfolio`.
+2. **Middleware** (`src/middleware.ts`) membaca cookie `ab_session`, mencari sesinya di tabel
+   `sessions`, lalu menyimpan `userId`, `role`, dan status dibekukan untuk halaman itu.
+3. Middleware menjaga akses: `/admin` hanya untuk admin, akun dibekukan diarahkan ke
+   `/akun-dibekukan`, admin diarahkan dari `/profil` dan `/aktivitas` ke `/admin`.
+4. Halaman `.astro` mengambil data lewat Prisma lalu dikirim sebagai HTML.
+
+### 6.2 Memanggil API
+1. Script di browser memanggil `fetch('/api/...')`.
+2. `src/pages/api/[...path].ts` meneruskannya ke aplikasi **Hono** (`src/api/index.ts`).
+3. Hono membaca cookie sesi yang sama, lalu tiap endpoint dijaga `requireAuth` (wajib masuk dan
+   tidak dibekukan) dan/atau `requireAdmin` (wajib admin).
+4. Isi request divalidasi dengan **Zod**; data dibaca/ditulis lewat **Prisma**.
+
+### 6.3 Daftar dan verifikasi email
+```
+/daftar ── nama, email, kata sandi ──► profiles (password_hash, email_verified_at = kosong)
+                                       └─► otp_codes (hash kode) ──► email kode ke Mailpit
+/verifikasi ── kode 6 digit ──► cocok? ──► email_verified_at diisi ──► sesi dibuat ──► masuk
+```
+Akun yang belum diverifikasi belum bisa masuk; halaman masuk mengarahkannya ke `/verifikasi`.
+
+### 6.4 Masuk dan keluar
+- **Masuk** (`/masuk`): cari akun berdasarkan email → cocokkan kata sandi dengan hash → buat baris
+  `sessions` dan cookie `ab_session`.
+- **Keluar** (`/keluar`): hapus baris sesi dan cookie-nya.
+
+### 6.5 Lupa dan ganti kata sandi
+Kode OTP tujuan `RESET_PASSWORD` dikirim ke email → kode cocok → hash kata sandi diganti → sesi
+lama ditutup. Halaman profil memakai alur yang sama untuk mengganti kata sandi.
+
+### 6.6 Unggah gambar proyek
+Admin mengunggah → **Sharp** mengubah ke WebP (maks. 1800 px) → disimpan sebagai
+`uploads/projects/<uuid>.webp` → alamat `/uploads/projects/<uuid>.webp` disimpan di `project_images`
+→ disajikan oleh `src/pages/uploads/[...path].ts`.
+
+### 6.7 Pesan kontak
+Pengguna mengirim formulir → baris baru di `contact_messages` → email notifikasi ke
+`CONTACT_TO_EMAIL` (tertangkap di Mailpit). Bila email gagal terkirim, pesan tetap tersimpan.
+
+---
+
+## 7. Peran dan aturan akses
 
 | Peran | Hak akses |
 |---|---|
@@ -158,24 +180,25 @@ Aturan yang dijaga di kode:
 - Proyek **tidak pernah dihapus**; disembunyikan dengan status draf.
 - Ulasan baru selalu `PENDING` dan baru tampil setelah disetujui admin.
 - Akun yang dibekukan ditolak oleh middleware **dan** oleh API.
-- Kunci rahasia (`SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `DATABASE_URL`) hanya dipakai di
-  server; hanya variabel berawalan `PUBLIC_` yang boleh sampai ke browser.
+- Peran dibaca ulang dari database pada setiap request, jadi perubahan peran langsung berlaku.
+- Admin pertama dibuat dengan `./dev.sh admin EMAIL` setelah akun itu mendaftar.
 
 ---
 
-## 7. Lingkungan pengembangan lokal
+## 8. Lingkungan pengembangan lokal
 
-### 7.1 `docker-compose.yml`
-Satu layanan, `postgres` (image `postgres:16-alpine`, container `accent-bali-postgres`):
-- Port `5433` di laptop → `5432` di container, **hanya** di `127.0.0.1` sehingga tidak bisa diakses
-  dari jaringan lain. Port 5433 dipilih agar tidak bentrok dengan PostgreSQL lain di laptop.
-- Data disimpan di volume Docker `accent-bali_postgres-data`, jadi tetap ada walau container
-  dimatikan.
-- Pengguna, kata sandi, dan nama database dibaca dari `.env` (`POSTGRES_USER`, `POSTGRES_PASSWORD`,
-  `POSTGRES_DB`, `POSTGRES_PORT`), dengan nilai bawaan khusus pengembangan lokal.
-- `healthcheck` (`pg_isready`) memberi tahu kapan database benar-benar siap menerima koneksi.
+### 8.1 `docker-compose.yml`
 
-### 7.2 `./dev.sh`
+| Layanan | Image | Port (hanya `127.0.0.1`) | Data |
+|---|---|---|---|
+| `postgres` | `postgres:16-alpine` | `5433` → 5432 | Volume `accent-bali_postgres-data` (tetap ada walau container dimatikan) |
+| `mailpit` | `axllent/mailpit:v1.27.0` | `1025` (SMTP), `8025` (kotak masuk web) | Hanya di memori; email hilang saat container mati |
+
+Port hanya dibuka di `127.0.0.1`, jadi tidak bisa diakses dari jaringan lain. Port 5433 dipilih agar
+tidak bentrok dengan PostgreSQL lain di laptop. `healthcheck` (`pg_isready`) memberi tahu kapan
+database siap.
+
+### 8.2 `./dev.sh`
 
 ```
 ./dev.sh
@@ -183,12 +206,12 @@ Satu layanan, `postgres` (image `postgres:16-alpine`, container `accent-bali-pos
   ├─ 1. cek Docker terpasang dan berjalan
   ├─ 2. buat .env dari .env.example bila belum ada
   ├─ 3. npm install bila node_modules belum ada
-  ├─ 4. docker compose up -d postgres  →  tunggu status "healthy"
+  ├─ 4. docker compose up -d postgres mailpit  →  tunggu Postgres "healthy"
   ├─ 5. prisma db push  (samakan tabel + buat ulang Prisma Client)
   └─ 6. npm run dev  (website di localhost:4321, di latar depan)
            │
         Ctrl + C ──► website berhenti ──► docker compose down ──► semua mati
-                                          (volume data tetap disimpan)
+                                          (data database dan gambar tetap disimpan)
 ```
 
 Bila website berhenti karena error, container juga ikut dimatikan, sehingga tidak ada yang tertinggal
@@ -196,36 +219,38 @@ berjalan di latar belakang.
 
 | Perintah | Kegunaan |
 |---|---|
-| `./dev.sh` | Semua langkah di atas; `Ctrl + C` mematikan website dan database |
-| `./dev.sh db` | Langkah 1–5 saja; database tetap berjalan di latar belakang |
+| `./dev.sh` | Semua langkah di atas; `Ctrl + C` mematikan semuanya |
+| `./dev.sh db` | Langkah 1–5 saja; container tetap berjalan di latar belakang |
+| `./dev.sh admin EMAIL` | Jadikan akun EMAIL administrator |
 | `./dev.sh status` | Status container |
-| `./dev.sh logs` | 100 baris log terakhir database |
+| `./dev.sh logs [postgres\|mailpit]` | 100 baris log terakhir |
 | `./dev.sh psql` | Konsol SQL ke database lokal |
 | `./dev.sh down` | Matikan container (data tetap) |
-| `./dev.sh reset` | Hapus volume data (minta konfirmasi), lalu nyalakan database kosong |
+| `./dev.sh reset` | Hapus data database dan folder `uploads/` (minta konfirmasi), lalu mulai kosong |
 
-### 7.3 Konfigurasi (`.env`)
+### 8.3 Konfigurasi (`.env`)
 
-| Variabel | Untuk |
-|---|---|
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Container PostgreSQL |
-| `DATABASE_URL` | Alamat database untuk Prisma; harus cocok dengan empat nilai di atas |
-| `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY` | Login dari website |
-| `SUPABASE_SERVICE_ROLE_KEY` | Unggah/hapus gambar di Storage (server saja) |
-| `RESEND_API_KEY`, `CONTACT_TO_EMAIL`, `CONTACT_FROM_EMAIL` | Email notifikasi |
+| Variabel | Untuk | Bawaan |
+|---|---|---|
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT` | Container PostgreSQL | `accent` / `accent_dev` / `accent_bali` / `5433` |
+| `DATABASE_URL` | Alamat database untuk Prisma; harus cocok dengan empat nilai di atas | — |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` | Server email | Mailpit: `localhost`, `1025`, tanpa login |
+| `MAIL_FROM` | Pengirim email | `Accent Bali <no-reply@example.test>` |
+| `CONTACT_TO_EMAIL` | Penerima notifikasi pesan kontak | `admin@example.test` |
+| `MAILPIT_SMTP_PORT`, `MAILPIT_UI_PORT` | Port Mailpit di laptop | `1025`, `8025` |
+| `UPLOAD_DIR` | Folder gambar | `uploads` |
 
-`.env` tidak pernah masuk Git. `.env.example` hanya berisi nama variabel, nilai bawaan database
-lokal, dan isian kosong untuk kunci layanan online.
+`.env` tidak pernah masuk Git. Semua nilai bawaan di `.env.example` hanya untuk laptop sendiri dan
+tidak membuka akses ke luar.
 
 ---
 
-## 8. Keterbatasan yang perlu diketahui
+## 9. Bila kelak dipasang di server
 
-- **Login dan gambar tetap butuh internet**, karena Supabase dan Resend adalah layanan online.
-  Tanpa kunci Supabase di `.env`, halaman akan menampilkan error `supabaseUrl is required`.
-- **Data database tidak dibagi antar-laptop.** Setiap laptop punya database lokalnya sendiri.
-  Proyek, kategori, dan ulasan yang dibuat di satu laptop tidak muncul di laptop lain.
-- **Akun admin perlu diatur ulang di database baru.** Setelah login pertama di database lokal yang
-  kosong, ubah `role` menjadi `ADMIN` lewat `npm run db:studio` (SETUP.md Langkah 3.6).
-- Database lokal ini untuk pengembangan dan demo. Bila kelak website dipasang di server, database
-  produksi perlu disiapkan terpisah.
+Arsitektur ini tidak terikat pada layanan tertentu. Untuk server sungguhan cukup:
+- `DATABASE_URL` diarahkan ke PostgreSQL server,
+- `SMTP_*` diisi penyedia email sungguhan (bukan Mailpit),
+- `UPLOAD_DIR` diarahkan ke folder yang tetap ada (tidak terhapus saat aplikasi diperbarui) dan
+  ikut dicadangkan.
+
+Kode aplikasi tidak perlu diubah.

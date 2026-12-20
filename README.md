@@ -14,17 +14,17 @@ Putu Merry Suryaputri (220030386).
 | Backend API | Hono 4 |
 | ORM | Prisma 6 |
 | Database | PostgreSQL 16 lokal di Docker (`docker-compose.yml`, `./dev.sh`) |
-| Autentikasi | Supabase Auth |
-| Penyimpanan berkas | Supabase Storage |
+| Autentikasi | Buatan sendiri: kata sandi di-hash scrypt, sesi di PostgreSQL (cookie HttpOnly), kode OTP 6 digit lewat email |
+| Penyimpanan berkas | Disk lokal (folder `uploads/`) |
 | Optimasi gambar | Sharp (konversi ke WebP) |
-| Pengiriman email | Resend |
+| Pengiriman email | SMTP (Nodemailer); saat pengembangan ditangkap Mailpit di Docker |
 | Validasi | Zod |
 
 ## Struktur folder
 
 ```
 accent-bali/
-├── docker-compose.yml       Container PostgreSQL lokal
+├── docker-compose.yml       Container PostgreSQL + Mailpit (penangkap email) lokal
 ├── dev.sh                   Nyalakan database + website dalam satu perintah (lihat "Perintah")
 ├── ARCHITECTURE.md          Penjelasan arsitektur sistem
 ├── .env.example             Templat konfigurasi (disalin ke .env)
@@ -34,10 +34,12 @@ accent-bali/
 │   ├── api/index.ts         Seluruh endpoint REST API (Hono)
 │   ├── lib/
 │   │   ├── prisma.ts        Koneksi database
-│   │   ├── supabase.ts      Klien auth & storage
-│   │   ├── auth.ts          Syarat kata sandi + pembuatan profil otomatis
-│   │   ├── image.ts         Optimasi gambar dengan Sharp
-│   │   ├── email.ts         Notifikasi email via Resend
+│   │   ├── auth.ts          Syarat kata sandi + hash kata sandi (scrypt)
+│   │   ├── session.ts       Sesi login (cookie + tabel sessions)
+│   │   ├── otp.ts           Kode OTP 6 digit (buat, kirim, cocokkan)
+│   │   ├── mailer.ts        Pengiriman email lewat SMTP
+│   │   ├── image.ts         Sharp → WebP → simpan di uploads/
+│   │   ├── email.ts         Notifikasi pesan kontak
 │   │   └── utils.ts         Slug dan format tanggal
 │   ├── middleware.ts        Penjaga akses + data sesi + penanganan akun dibekukan
 │   ├── layouts/             MainLayout (publik), AdminLayout (dashboard)
@@ -59,6 +61,7 @@ accent-bali/
 │       ├── aktivitas.astro      Ulasan & pesan milik pengguna sendiri
 │       ├── akun-dibekukan.astro Pemberitahuan akun yang di-banned
 │       ├── api/[...path].ts     Penerus request ke Hono
+│       ├── uploads/[...path].ts Menyajikan gambar dari folder uploads/
 │       └── admin/               Dashboard administrator
 └── .env                     Konfigurasi rahasia (tidak masuk Git)
 ```
@@ -102,6 +105,8 @@ Semua di bawah prefiks `/api`.
 | POST | `/projects/:id/images` | Admin — multipart, field `images` |
 | DELETE | `/images/:id` | Admin |
 
+Berkas gambar disajikan di `/uploads/projects/<id>.webp` (di luar prefiks `/api`, publik).
+
 ### Ulasan
 | Metode | Endpoint | Akses |
 |---|---|---|
@@ -141,6 +146,6 @@ npm run db:generate # buat ulang Prisma Client setelah schema berubah
 
 ## Catatan untuk penulisan laporan
 
-- **ERD** — turunkan dari `prisma/schema.prisma`. Enam entitas: Profile, Category, Project, ProjectImage, Review, ContactMessage.
-- **DFD** — alur data terlihat dari daftar endpoint di atas. Entitas eksternal: Guest, Registered User, Admin. Data store: enam tabel tersebut.
+- **ERD** — turunkan dari `prisma/schema.prisma`. Delapan entitas: Profile, Session, OtpCode, Category, Project, ProjectImage, Review, ContactMessage.
+- **DFD** — alur data terlihat dari daftar endpoint di atas. Entitas eksternal: Guest, Registered User, Admin. Data store: delapan tabel tersebut, ditambah folder `uploads/` untuk berkas gambar. Penyimpanan email: Mailpit (pengembangan).
 - **Black box testing** — daftar endpoint di atas dapat langsung dipakai sebagai daftar test case (input, expected output, actual output, status).

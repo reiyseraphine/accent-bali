@@ -20,3 +20,6 @@ dist/
 .claude/backlog/runs/*-builder.log
 .claude/backlog/runs/*-supervisor.log
 .claude/backlog/runs/sessions/
+
+# Gambar unggahan (disimpan lokal oleh src/lib/image.ts)
+uploads/

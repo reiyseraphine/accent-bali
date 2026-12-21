@@ -84,7 +84,8 @@ After a schema change, a dev server that was already running keeps the old Prism
   public on purpose) and validates input with Zod. Banned users are refused by both the middleware and
   the API. Server-only env (`DATABASE_URL`, `MINIO_SECRET_KEY`) never reaches client code;
   only `PUBLIC_*` env may.
-- **Settled product rules (REVISI.md):** projects are never deleted (draft hides them); one review
+- **Settled product rules (REVISI.md):** categories come from seed data and have no admin page or
+  menu entry (owner decision 2026-12-21); projects are never deleted (draft hides them); one review
   per user per project, moderated before it shows; submit buttons are never disabled; typed values
   survive server errors; password rules live in `src/lib/auth.ts` and are mirrored by
   `PasswordField`; no third-party login.

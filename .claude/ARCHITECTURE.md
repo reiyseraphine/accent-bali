@@ -70,7 +70,8 @@ One Astro 5 app, `output: 'server'`, `@astrojs/node` standalone adapter, port 43
   `profil`, kategori).
 - `src/pages/api/[...path].ts` — forwards every `/api/*` request to the Hono app.
 - `src/pages/uploads/[...path].ts` — serves stored images; only `^[a-z0-9-]+/<uuid>.webp$` paths.
-- `src/pages/admin/kategori.astro` — category list (project counts), add, delete-when-unused.
+- Categories are seed data, not user-managed (owner decision 2026-12-21): there is no admin category
+  page or menu entry.
 - `src/api/index.ts` — the whole REST API (Hono, `basePath('/api')`): session lookup middleware,
   `requireAuth`, `requireAdmin`, Zod validation, Prisma access. The endpoint table in `README.md` is
   its contract.

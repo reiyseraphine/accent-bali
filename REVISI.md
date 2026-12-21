@@ -135,7 +135,6 @@ yang tampil di kartu daftar sekaligus di halaman detail.
   `global.css`; `.otp-input`, `.stack-2`, `.stack-4` yang tidak terpakai dihapus
 - Duplikasi tombol mata, kotak OTP, dan pengecek kata sandi di empat halaman
   diringkas menjadi komponen bersama
-- Halaman `/admin/kategori` sebelumnya tidak ada di menu sidebar — sekarang ada
 - Alamat gambar `logo.webp` dan `background.jpeg` diperbaiki menjadi absolut
 
 ---
@@ -182,11 +181,7 @@ identitas fiktif, sehingga tidak ada data pribadi asli. Akun siap pakai: adminis
 `admin@example.test` / `Admin12345`; semua akun lain memakai kata sandi `Pengguna123`. Akun lain
 bisa dijadikan administrator dengan `./dev.sh admin EMAIL`.
 
-**7. Halaman kategori**
-`/admin/kategori` — daftar kategori beserta jumlah proyeknya, tambah kategori, dan hapus kategori
-yang belum dipakai proyek.
-
-**8. Perbaikan kesalahan**
+**7. Perbaikan kesalahan**
 - Alamat `?next=` dan `?dari=` tidak bisa lagi membawa pengguna ke situs lain.
 - Akun yang dibekukan tidak bisa dijadikan administrator.
 - Gambar maksimal 10 MB; berkas rusak dilewati tanpa menggagalkan gambar lain.
@@ -195,7 +190,7 @@ yang belum dipakai proyek.
 - Alamat atau data yang tidak sah (id aneh, nomor halaman huruf, JSON rusak) dijawab dengan pesan
   yang jelas, bukan halaman error.
 
-**9. Daftar panjang per halaman**
+**8. Daftar panjang per halaman**
 Dengan data sebanyak itu, halaman moderasi ulasan sempat berukuran 38 MB (±9.600 ulasan sekaligus).
 Sekarang moderasi ulasan tampil 25 per halaman dan daftar pengguna 50 per halaman; API
 `GET /api/reviews` juga per halaman. Halaman moderasi kini ±160 KB dan terbuka dalam ±20 ms.

@@ -56,10 +56,15 @@ describe('dashboard admin', { skip }, () => {
     for (const p of [
       '/admin', '/admin/proyek', '/admin/proyek/baru', `/admin/proyek/${seeded.project.id}`,
       '/admin/ulasan', '/admin/pesan', '/admin/pengguna', `/admin/pengguna/${user.id}`,
-      '/admin/kategori', '/admin/profil',
+      '/admin/profil',
     ]) {
       assert.equal((await admin.get(p)).status, 200, p);
     }
+  });
+
+  it('tidak ada halaman pengelolaan kategori (kategori dari data awal)', async () => {
+    assert.equal((await admin.get('/admin/kategori')).status, 404);
+    assert.ok(!(await admin.get('/admin')).text.includes('href="/admin/kategori"'));
   });
 
   it('id rusak atau tidak ada di alamat halaman dialihkan, bukan error', async () => {
@@ -94,7 +99,6 @@ describe('dashboard admin', { skip }, () => {
         const res = await admin.post('/api/categories', { json: { name: bad } });
         assert.equal(res.status, 400, JSON.stringify(bad));
       }
-      assert.ok((await admin.get('/admin/kategori')).text.includes(name));
     });
 
     it('hapus: kosong boleh, masih dipakai ditolak, id aneh 404', async () => {

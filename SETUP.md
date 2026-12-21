@@ -223,8 +223,8 @@ Karena data dihapus setiap kali `./dev.sh` dimatikan, langkah 1–3 perlu diulan
 Administrator yang masuk **langsung diarahkan ke dashboard** di
 **http://localhost:4321/admin**, bukan ke halaman depan.
 
-Langkah pertama di dashboard: buka menu **Kategori** dan buat minimal satu kategori
-(mis. `Villa`), karena setiap proyek wajib memiliki kategori.
+Kategori proyek (Rumah, Villa, Komersial, Interior) sudah tersedia dari data awal dan tidak
+dikelola lewat dashboard.
 
 ---
 

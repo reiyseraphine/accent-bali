@@ -48,9 +48,10 @@ const isEdit = !!project;
         </p>
       </div>
 
+      {/* Galeri langsung tersedia saat membuat proyek baru. Gambar ditahan di browser dulu,
+          lalu diunggah setelah proyek tersimpan. (Komentar HTML tidak boleh berada di dalam
+          ekspresi {…}: compiler Astro menolaknya sebagai "Unexpected token".) */}
       {!isEdit && (
-        <!-- Galeri langsung tersedia saat membuat proyek baru.
-             Gambar ditahan di browser dulu, lalu diunggah setelah proyek tersimpan. -->
         <div class="field">
           <label>Gambar proyek</label>
 

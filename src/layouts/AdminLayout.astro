@@ -13,7 +13,6 @@ const unreadCount = await prisma.contactMessage.count({ where: { isRead: false }
 const menu = [
   { href: '/admin', label: 'Ringkasan', badge: 0 },
   { href: '/admin/proyek', label: 'Proyek', badge: 0 },
-  { href: '/admin/kategori', label: 'Kategori', badge: 0 },
   { href: '/admin/ulasan', label: 'Ulasan', badge: pendingCount },
   { href: '/admin/pesan', label: 'Pesan', badge: unreadCount },
   { href: '/admin/pengguna', label: 'Pengguna', badge: 0 },

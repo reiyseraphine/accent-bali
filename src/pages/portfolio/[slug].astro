@@ -3,6 +3,7 @@ import MainLayout from '../../layouts/MainLayout.astro';
 import Stars from '../../components/Stars.astro';
 import { prisma } from '../../lib/prisma';
 import { formatDate } from '../../lib/utils';
+import { safeRedirectPath } from '../../lib/auth';
 
 const { slug } = Astro.params;
 const { userId, role } = Astro.locals;
@@ -10,8 +11,7 @@ const isAdmin = role === 'ADMIN';
 
 // Dikirim tombol "Lihat di website" dari dashboard admin / halaman aktivitas.
 const sorot = Astro.url.searchParams.get('sorot') ?? '';
-const dariParam = Astro.url.searchParams.get('dari') ?? '';
-const kembaliKe = dariParam.startsWith('/') ? dariParam : '';
+const kembaliKe = safeRedirectPath(Astro.url.searchParams.get('dari'), '');
 
 const project = await prisma.project.findUnique({
   where: { slug: slug! },
@@ -120,7 +120,7 @@ const labelStatus = {
     {project.images.length > 0 ? (
       <section class="gallery">
         <figure class="lead-shot">
-          <img src={project.images[0].url} alt={project.images[0].caption ?? project.title} id="leadImg" />
+          <img src={project.images[0].url} alt={`Foto proyek ${project.title}`} id="leadImg" />
           {project.images[0].caption && (
             <figcaption class="annot annot-muted">{project.images[0].caption}</figcaption>
           )}

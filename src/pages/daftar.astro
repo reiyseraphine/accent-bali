@@ -2,8 +2,9 @@
 import MainLayout from '../layouts/MainLayout.astro';
 import PasswordField from '../components/PasswordField.astro';
 import FormGuard from '../components/FormGuard.astro';
-import { supabaseServer } from '../lib/supabase';
-import { ensureProfile, isValidEmail, passwordProblems } from '../lib/auth';
+import { prisma } from '../lib/prisma';
+import { hashPassword, isValidEmail, normalizeEmail, passwordProblems } from '../lib/auth';
+import { issueOtp } from '../lib/otp';
 
 if (Astro.locals.userId) {
   return Astro.redirect(Astro.locals.role === 'ADMIN' ? '/admin' : '/');
@@ -39,35 +40,25 @@ if (Astro.request.method === 'POST') {
   else if (confirm !== password) fieldError.confirm = 'Konfirmasi kata sandi belum cocok.';
 
   if (Object.keys(fieldError).length === 0) {
-    const supabase = supabaseServer(Astro.cookies);
-    const { data, error: authError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { full_name: fullName } },
-    });
+    const alamat = normalizeEmail(email);
+    const ada = await prisma.profile.findUnique({ where: { email: alamat } });
 
-    if (authError) {
-      const pesan = authError.message.toLowerCase();
-      if (pesan.includes('already registered') || pesan.includes('already been registered')) {
-        fieldError.email = 'Email ini sudah terdaftar. Silakan masuk.';
-      } else if (pesan.includes('password')) {
-        fieldError.password = 'Kata sandi ditolak server. Gunakan kombinasi yang lebih kuat.';
-      } else {
-        error = 'Pendaftaran gagal saat ini. Coba beberapa saat lagi.';
-      }
-    } else if (data.user && data.user.identities && data.user.identities.length === 0) {
-      // Supabase menyamarkan email yang sudah dipakai demi keamanan.
+    if (ada?.emailVerifiedAt) {
       fieldError.email = 'Email ini sudah terdaftar. Silakan masuk atau gunakan Lupa kata sandi.';
-    } else if (data.session && data.user) {
-      // Verifikasi email dimatikan di Supabase: akun langsung aktif.
-      await ensureProfile(data.user);
-      return Astro.redirect('/');
     } else {
-      // Profil dibuat setelah email terverifikasi (lihat halaman /verifikasi),
-      // supaya tabel profiles hanya berisi akun yang benar-benar aktif.
-      return Astro.redirect(
-        `/verifikasi?email=${encodeURIComponent(email)}&nama=${encodeURIComponent(fullName)}&baru=1`,
-      );
+      const passwordHash = await hashPassword(password);
+      // Akun yang belum diverifikasi boleh didaftarkan ulang (mis. salah ketik kata sandi):
+      // datanya diperbarui. Akun baru bisa dipakai setelah kode verifikasi dimasukkan.
+      if (ada) {
+        await prisma.profile.update({ where: { id: ada.id }, data: { fullName, passwordHash } });
+      } else {
+        await prisma.profile.create({ data: { email: alamat, fullName, passwordHash } });
+      }
+
+      const kirim = await issueOtp(alamat, 'VERIFY_EMAIL');
+      const tujuan = `/verifikasi?email=${encodeURIComponent(alamat)}&nama=${encodeURIComponent(fullName)}`;
+      // Bila kode gagal terkirim, halaman verifikasi meminta pengguna menekan "Kirim ulang kode".
+      return Astro.redirect(kirim.ok ? `${tujuan}&baru=1` : `${tujuan}&belum=1`);
     }
   }
 }

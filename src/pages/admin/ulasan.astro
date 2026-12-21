@@ -2,7 +2,7 @@
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import Stars from '../../components/Stars.astro';
 import { prisma } from '../../lib/prisma';
-import { formatDate } from '../../lib/utils';
+import { formatDate, positiveInt } from '../../lib/utils';
 
 const params = Astro.url.searchParams;
 
@@ -40,21 +40,19 @@ const where: any = status === 'ALL' ? dasar : { ...dasar, status };
 // "Terlama" dari yang paling lama; pilihan lain (termasuk bintang) dari yang terbaru.
 const orderBy = { createdAt: urut === 'terlama' ? 'asc' : 'desc' } as const;
 
-const [reviews, counts, daftarProyek] = await Promise.all([
-  prisma.review.findMany({
-    where,
-    include: {
-      author: { select: { id: true, fullName: true, email: true } },
-      project: { select: { title: true, slug: true } },
-    },
-    orderBy,
-  }),
+// Ulasan bisa mencapai ribuan: tampilkan per halaman.
+const PER_HALAMAN = 25;
+const halaman = positiveInt(params.get('hal'), 1);
+
+const [counts, daftarProyek] = await Promise.all([
   prisma.review.groupBy({ by: ['status'], where: dasar, _count: true }),
   // Setiap proyek baru otomatis menambah satu pilihan di penyaring proyek.
   prisma.project.findMany({ select: { id: true, title: true }, orderBy: { title: 'asc' } }),
 ]);
 
 const countOf = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;
+const totalTab = status === 'ALL' ? counts.reduce((s, c) => s + c._count, 0) : countOf(status);
+const totalHalaman = Math.max(Math.ceil(totalTab / PER_HALAMAN), 1);
 
 const tabs = [
   { key: 'PENDING', label: 'Menunggu', n: countOf('PENDING') },
@@ -72,6 +70,20 @@ const buatUrl = (patch: Record<string, string>) => {
 };
 
 const adaPenyaring = !!(proyekId || urut !== 'terbaru');
+
+// Nomor halaman melewati akhir daftar (mis. setelah banyak ulasan dimoderasi) → halaman terakhir.
+if (halaman > totalHalaman) return Astro.redirect(buatUrl({ hal: totalHalaman > 1 ? String(totalHalaman) : '' }));
+
+const reviews = await prisma.review.findMany({
+  where,
+  include: {
+    author: { select: { id: true, fullName: true, email: true } },
+    project: { select: { title: true, slug: true } },
+  },
+  orderBy,
+  skip: (halaman - 1) * PER_HALAMAN,
+  take: PER_HALAMAN,
+});
 
 // Dipakai tombol "Lihat di website" agar tombol kembali membawa ke halaman ini
 // lengkap dengan penyaring yang sedang aktif.
@@ -116,14 +128,14 @@ const asal = Astro.url.pathname + Astro.url.search;
 
     {adaPenyaring && (
       <div class="filter-item">
-        <a href={buatUrl({ proyek: '', urut: '' })} class="btn btn-sm btn-ghost">Atur ulang</a>
+        <a href={buatUrl({ proyek: '', urut: '', hal: '' })} class="btn btn-sm btn-ghost">Atur ulang</a>
       </div>
     )}
   </form>
 
   <nav class="tabs">
     {tabs.map((t) => (
-      <a href={buatUrl({ status: t.key })} class:list={['tab', { on: status === t.key }]}>
+      <a href={buatUrl({ status: t.key, hal: '' })} class:list={['tab', { on: status === t.key }]}>
         {t.label} <span class="tab-n">{t.n}</span>
       </a>
     ))}
@@ -173,8 +185,16 @@ const asal = Astro.url.pathname + Astro.url.search;
   ) : (
     <div class="empty">
       <p>{adaPenyaring ? 'Tidak ada ulasan yang cocok dengan penyaring ini.' : 'Tidak ada ulasan pada kategori ini.'}</p>
-      {adaPenyaring && <a href={buatUrl({ proyek: '', urut: '' })} class="btn btn-sm btn-ghost">Atur ulang penyaring</a>}
+      {adaPenyaring && <a href={buatUrl({ proyek: '', urut: '', hal: '' })} class="btn btn-sm btn-ghost">Atur ulang penyaring</a>}
     </div>
+  )}
+
+  {totalHalaman > 1 && (
+    <nav class="pager" aria-label="Navigasi halaman">
+      {halaman > 1 && <a href={buatUrl({ hal: String(halaman - 1) })} class="btn btn-ghost btn-sm">← Sebelumnya</a>}
+      <span class="annot annot-muted">Halaman {halaman} dari {totalHalaman} · {totalTab} ulasan</span>
+      {halaman < totalHalaman && <a href={buatUrl({ hal: String(halaman + 1) })} class="btn btn-ghost btn-sm">Berikutnya →</a>}
+    </nav>
   )}
 
   <script>

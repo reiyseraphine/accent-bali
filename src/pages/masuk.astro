@@ -2,11 +2,12 @@
 import MainLayout from '../layouts/MainLayout.astro';
 import PasswordField from '../components/PasswordField.astro';
 import FormGuard from '../components/FormGuard.astro';
-import { supabaseServer } from '../lib/supabase';
-import { ensureProfile, isValidEmail } from '../lib/auth';
+import { prisma } from '../lib/prisma';
+import { dummyPasswordHash, isValidEmail, normalizeEmail, safeRedirectPath, verifyPassword } from '../lib/auth';
+import { createSession } from '../lib/session';
+import { lockoutMessage, loginThrottle } from '../lib/login-throttle';
 
-const nextParam = Astro.url.searchParams.get('next') ?? '';
-const tujuan = nextParam.startsWith('/') ? nextParam : '/';
+const tujuan = safeRedirectPath(Astro.url.searchParams.get('next'));
 
 if (Astro.locals.userId) {
   return Astro.redirect(Astro.locals.role === 'ADMIN' ? '/admin' : tujuan);
@@ -26,30 +27,29 @@ if (Astro.request.method === 'POST') {
   else if (!isValidEmail(email)) fieldError.email = 'Email belum berupa alamat yang benar.';
   if (!password) fieldError.password = 'Kata sandi wajib diisi.';
 
-  if (Object.keys(fieldError).length === 0) {
-    const supabase = supabaseServer(Astro.cookies);
-    const { data, error: authError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+  const alamat = normalizeEmail(email);
+  const terkunci = Object.keys(fieldError).length === 0 ? loginThrottle.lockedFor(alamat) : 0;
 
-    if (authError) {
-      const pesan = authError.message.toLowerCase();
-      if (pesan.includes('not confirmed')) {
-        return Astro.redirect(`/verifikasi?email=${encodeURIComponent(email)}&belum=1`);
-      }
-      error = pesan.includes('invalid login')
-        ? 'Email atau kata sandi salah. Silakan coba lagi.'
-        : 'Tidak dapat masuk saat ini. Coba beberapa saat lagi.';
-    } else if (data.user) {
-      // Profil dipastikan ada, termasuk untuk akun yang dibuat manual di Supabase.
-      const profile = await ensureProfile(data.user);
+  if (terkunci > 0) {
+    // Selama terkunci, kata sandi tidak diperiksa sama sekali — yang benar pun ditolak.
+    error = lockoutMessage(terkunci);
+  } else if (Object.keys(fieldError).length === 0) {
+    const profile = await prisma.profile.findUnique({ where: { email: alamat } });
+    // Email tak terdaftar tetap melewati verifikasi hash palsu agar lama respons sama.
+    const cocok = await verifyPassword(password, profile?.passwordHash ?? (await dummyPasswordHash()));
 
-      if (profile.isBanned) {
-        await supabase.auth.signOut();
-        return Astro.redirect('/akun-dibekukan');
-      }
-
+    if (!profile || !cocok) {
+      // Email tak terdaftar ikut dihitung, supaya penguncian tidak membocorkan email mana yang ada.
+      loginThrottle.recordFailure(alamat);
+      const sisa = loginThrottle.lockedFor(alamat);
+      error = sisa > 0 ? lockoutMessage(sisa) : 'Email atau kata sandi salah. Silakan coba lagi.';
+    } else if (!profile.emailVerifiedAt) {
+      return Astro.redirect(`/verifikasi?email=${encodeURIComponent(profile.email)}&belum=1`);
+    } else if (profile.isBanned) {
+      return Astro.redirect('/akun-dibekukan');
+    } else {
+      loginThrottle.reset(alamat);
+      await createSession(Astro.cookies, profile.id);
       // Administrator langsung dibawa ke dashboard, bukan ke halaman depan.
       return Astro.redirect(profile.role === 'ADMIN' ? '/admin' : tujuan);
     }

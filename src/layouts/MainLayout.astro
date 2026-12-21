@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import { safeRedirectPath } from '../lib/auth';
 
 interface Props {
   title: string;
@@ -12,8 +13,7 @@ const path = Astro.url.pathname;
 
 // Diisi saat admin menekan "Lihat di website" dari dashboard, sehingga
 // tersedia tombol kembali ke halaman asalnya.
-const dariParam = Astro.url.searchParams.get('dari') ?? '';
-const kembaliKe = dariParam.startsWith('/') ? dariParam : '';
+const kembaliKe = safeRedirectPath(Astro.url.searchParams.get('dari'), '');
 
 const nav = [
   { href: '/', label: 'Beranda' },

@@ -2,11 +2,12 @@
 import MainLayout from '../../layouts/MainLayout.astro';
 import ProjectCard from '../../components/ProjectCard.astro';
 import { prisma } from '../../lib/prisma';
+import { positiveInt } from '../../lib/utils';
 
 const params = Astro.url.searchParams;
 const activeCat = params.get('kategori') ?? '';
 const q = params.get('q') ?? '';
-const page = Math.max(Number(params.get('hal') ?? '1'), 1);
+const page = positiveInt(params.get('hal'), 1);
 const perPage = 9;
 
 const where: any = { isPublished: true };
@@ -78,7 +79,7 @@ const buildUrl = (patch: Record<string, string>) => {
     {projects.length > 0 ? (
       <>
         <div class="grid-3">
-          {projects.map((p, i) => <ProjectCard project={p} index={(page - 1) * perPage + i} />)}
+          {projects.map((p) => <ProjectCard project={p} />)}
         </div>
 
         {totalPages > 1 && (
@@ -138,13 +139,4 @@ const buildUrl = (patch: Record<string, string>) => {
     gap: var(--sp-12) var(--sp-6);
   }
 
-  .pager {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: var(--sp-6);
-    margin-top: var(--sp-16);
-    padding-top: var(--sp-8);
-    border-top: var(--hairline);
-  }
 </style>

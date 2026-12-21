@@ -2,12 +2,14 @@
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import ProjectForm from '../../../components/ProjectForm.astro';
 import { prisma } from '../../../lib/prisma';
+import { safeRedirectPath } from '../../../lib/auth';
+import { isUuid } from '../../../lib/utils';
 
 const { id } = Astro.params;
+if (!isUuid(id)) return Astro.redirect('/admin/proyek');
 
 // Halaman asal, supaya tombol kembali membawa ke penyaring yang sedang dipakai.
-const dariParam = Astro.url.searchParams.get('dari') ?? '';
-const kembaliKe = dariParam.startsWith('/') ? dariParam : '/admin/proyek';
+const kembaliKe = safeRedirectPath(Astro.url.searchParams.get('dari'), '/admin/proyek');
 
 const [project, categories] = await Promise.all([
   prisma.project.findUnique({
@@ -37,7 +39,7 @@ if (!project) return Astro.redirect('/admin/proyek');
   </header>
 
   <!-- Galeri gambar -->
-  <section class="gallery-panel">
+  <section class="gallery-panel" data-project-id={project.id}>
     <div class="spread panel-head">
       <h2 class="panel-title">Galeri gambar</h2>
       <span class="annot annot-muted">{project.images.length} gambar</span>
@@ -66,7 +68,7 @@ if (!project) return Astro.redirect('/admin/proyek');
           <div class="img-grid" id="imgGrid">
             {project.images.map((img) => (
               <figure class="img-item" data-id={img.id} data-url={img.url}>
-                <img src={img.url} alt={img.caption ?? ''} loading="lazy" />
+                <img src={img.url} alt={`Gambar proyek ${project.title}`} loading="lazy" />
                 <span class:list={['cover-tag annot', { hide: project.coverUrl !== img.url }]}>Sampul</span>
                 <div class="img-tools">
                   <button type="button" data-geser="-1" title="Geser ke kiri">←</button>
@@ -89,7 +91,8 @@ if (!project) return Astro.redirect('/admin/proyek');
   </section>
 
   <script>
-    const projectId = location.pathname.split('/').pop()!.split('?')[0];
+    // Diambil dari halaman, bukan dari URL (alamat dengan garis miring di akhir membuat id kosong).
+    const projectId = document.querySelector<HTMLElement>('[data-project-id]')!.dataset.projectId!;
 
     /* ── Unggah gambar ── */
     const input = document.getElementById('fileInput') as HTMLInputElement;
@@ -118,11 +121,14 @@ if (!project) return Astro.redirect('/admin/proyek');
       msg.innerHTML = '<div class="alert alert-info">Mengunggah dan mengoptimasi gambar…</div>';
 
       const res = await fetch(`/api/projects/${projectId}/images`, { method: 'POST', body: fd });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({ error: 'Gagal mengunggah gambar. Coba lagi.' }));
 
       if (res.ok) {
-        msg.innerHTML = '<div class="alert alert-ok">Gambar berhasil diunggah.</div>';
-        setTimeout(() => location.reload(), 700);
+        const lewat = data.skipped?.length
+          ? ` ${data.skipped.length} berkas dilewati karena bukan gambar atau tidak dapat dibaca.`
+          : '';
+        msg.innerHTML = `<div class="alert alert-ok">Gambar berhasil diunggah.${lewat}</div>`;
+        setTimeout(() => location.reload(), lewat ? 2500 : 700);
       } else {
         msg.innerHTML = `<div class="alert alert-error">${data.error}</div>`;
       }

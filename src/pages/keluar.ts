@@ -1,16 +1,13 @@
 import type { APIRoute } from 'astro';
-import { supabaseServer } from '../lib/supabase';
+import { destroySession } from '../lib/session';
 
 export const prerender = false;
 
-export const POST: APIRoute = async ({ cookies, redirect }) => {
-  const supabase = supabaseServer(cookies);
-  await supabase.auth.signOut();
+/** Keluar: hapus sesi di database dan cookie di browser, lalu kembali ke beranda. */
+const keluar: APIRoute = async ({ cookies, redirect }) => {
+  await destroySession(cookies);
   return redirect('/');
 };
 
-export const GET: APIRoute = async ({ cookies, redirect }) => {
-  const supabase = supabaseServer(cookies);
-  await supabase.auth.signOut();
-  return redirect('/');
-};
+export const POST = keluar;
+export const GET = keluar;

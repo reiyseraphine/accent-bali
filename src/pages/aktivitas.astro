@@ -138,9 +138,11 @@ const penjelasanStatus = {
         const res = await fetch(`/api/reviews/${btn.dataset.hapus}`, { method: 'DELETE' });
 
         if (res.ok) {
-          document.querySelector(`[data-row="${btn.dataset.hapus}"]`)?.remove();
+          // Muat ulang supaya jumlah di tab dan keterangan "belum ada ulasan" ikut diperbarui.
+          location.reload();
         } else {
-          alert('Gagal menghapus ulasan. Coba lagi.');
+          const data = await res.json().catch(() => ({}));
+          alert(data.error ?? 'Gagal menghapus ulasan. Coba lagi.');
           btn.disabled = false;
         }
       });

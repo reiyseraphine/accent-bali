@@ -1,0 +1,4 @@
+{
+  "_readme": "Single Astro 5 SSR app with Hono, Prisma, Docker Postgres + MinIO (docker-compose.yml, ./dev.sh: fresh + seeded on start, wiped on stop); in-app auth, email printed to the terminal (no email service). npm. Scripts: build, dev, test (unit + e2e, needs Docker), test:unit. typecheck (npx tsc --noEmit) covers .ts, not .astro. No lint/format. Bare ./dev.sh is a foreground server.",
+  "primary": "typescript"
+}

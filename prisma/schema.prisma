@@ -6,10 +6,10 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// Database: PostgreSQL lokal di Docker (docker-compose.yml, dinyalakan dengan ./dev.sh).
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 enum Role {
@@ -23,23 +23,61 @@ enum ReviewStatus {
   REJECTED
 }
 
-/// Profil pengguna. Autentikasi (password, session) ditangani Supabase Auth;
-/// tabel ini menyimpan data tambahan + peran (role) untuk otorisasi.
+enum OtpPurpose {
+  VERIFY_EMAIL   // verifikasi email setelah mendaftar
+  RESET_PASSWORD // lupa kata sandi dan ganti kata sandi
+}
+
+/// Akun pengguna: data diri, peran (role) untuk otorisasi, dan kredensial login.
+/// Kata sandi hanya disimpan sebagai hash scrypt, tidak pernah dalam bentuk asli.
 model Profile {
-  id        String    @id @db.Uuid // sama dengan auth.users.id milik Supabase
-  email     String    @unique
-  fullName  String    @map("full_name")
-  role      Role      @default(USER)
-  isBanned  Boolean   @default(false) @map("is_banned")
-  bannedAt  DateTime? @map("banned_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique // selalu huruf kecil
+  fullName        String    @map("full_name")
+  passwordHash    String    @map("password_hash")
+  emailVerifiedAt DateTime? @map("email_verified_at") // null = belum verifikasi, belum bisa masuk
+  role            Role      @default(USER)
+  isBanned        Boolean   @default(false) @map("is_banned")
+  bannedAt        DateTime? @map("banned_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
   projects Project[]
   reviews  Review[]
   messages ContactMessage[]
+  sessions Session[]
 
   @@map("profiles")
+}
+
+/// Sesi login. Browser hanya memegang token acak di cookie HttpOnly;
+/// database menyimpan hash SHA-256 token itu, sehingga isi tabel ini tidak bisa dipakai login.
+model Session {
+  id        String   @id // hash SHA-256 dari token di cookie
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  profileId String  @map("profile_id") @db.Uuid
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("sessions")
+}
+
+/// Kode OTP 6 digit yang dikirim lewat email. Disimpan sebagai hash, berlaku 1 jam,
+/// maksimal 5 kali salah, dan hanya bisa dipakai sekali.
+model OtpCode {
+  id         String     @id @default(uuid()) @db.Uuid
+  email      String
+  purpose    OtpPurpose
+  codeHash   String     @map("code_hash")
+  attempts   Int        @default(0)
+  expiresAt  DateTime   @map("expires_at")
+  consumedAt DateTime?  @map("consumed_at")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@index([email, purpose])
+  @@map("otp_codes")
 }
 
 /// Kategori proyek (mis. Villa, Rumah Tinggal, Komersial, Interior).

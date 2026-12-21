@@ -5,9 +5,10 @@ import OtpBoxes from '../../components/OtpBoxes.astro';
 import ResendOtp from '../../components/ResendOtp.astro';
 import Popup from '../../components/Popup.astro';
 import FormGuard from '../../components/FormGuard.astro';
-import { supabaseServer } from '../../lib/supabase';
+import { consumeOtp, issueErrorMessage, issueOtp } from '../../lib/otp';
+import { revokeSessions } from '../../lib/session';
 import { prisma } from '../../lib/prisma';
-import { passwordProblems } from '../../lib/auth';
+import { hashPassword, passwordProblems } from '../../lib/auth';
 import { formatDate } from '../../lib/utils';
 
 const { userId } = Astro.locals;
@@ -30,7 +31,6 @@ const fieldError: Record<string, string> = {};
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const aksi = String(form.get('action') ?? '');
-  const supabase = supabaseServer(Astro.cookies);
 
   if (aksi === 'profil') {
     fullName = String(form.get('fullName') ?? '').trim();
@@ -43,13 +43,11 @@ if (Astro.request.method === 'POST') {
   }
 
   if (aksi === 'kirim_otp' || aksi === 'kirim_ulang') {
-    const { error: otpError } = await supabase.auth.signInWithOtp({
-      email: profile.email,
-      options: { shouldCreateUser: false },
-    });
-    if (otpError) {
-      error = 'Gagal mengirim kode verifikasi. Coba beberapa saat lagi.';
-    } else {
+    const kirim = await issueOtp(profile.email, 'RESET_PASSWORD');
+    error = issueErrorMessage(kirim);
+    // Saat jeda kirim ulang, kode sebelumnya masih berlaku: tetap tampilkan isian kode.
+    if (!kirim.ok && kirim.reason === 'cooldown') tahapOtp = true;
+    if (kirim.ok) {
       tahapOtp = true;
       baruDikirim = true;
       success = `Kode verifikasi dikirim ke ${profile.email}.`;
@@ -77,18 +75,16 @@ if (Astro.request.method === 'POST') {
     if (!/^[0-9]{6}$/.test(token)) {
       kodeSalah = true;
     } else if (Object.keys(fieldError).length === 0) {
-      const { error: verifyError } = await supabase.auth.verifyOtp({
-        email: profile.email,
-        token,
-        type: 'email',
-      });
-
-      if (verifyError) {
+      if (!(await consumeOtp(profile.email, 'RESET_PASSWORD', token))) {
         kodeSalah = true;
       } else {
-        const { error: passError } = await supabase.auth.updateUser({ password: newPassword });
-        if (passError) error = 'Gagal mengganti kata sandi. Coba ulangi prosesnya.';
-        else return Astro.redirect('/admin/profil?ok=2');
+        await prisma.profile.update({
+          where: { id: profile.id },
+          data: { passwordHash: await hashPassword(newPassword) },
+        });
+        // Perangkat lain harus masuk ulang; sesi yang sedang dipakai tetap berjalan.
+        await revokeSessions(profile.id, Astro.cookies);
+        return Astro.redirect('/admin/profil?ok=2');
       }
     }
   }

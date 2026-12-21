@@ -4,11 +4,13 @@ import OtpBoxes from '../components/OtpBoxes.astro';
 import ResendOtp from '../components/ResendOtp.astro';
 import Popup from '../components/Popup.astro';
 import FormGuard from '../components/FormGuard.astro';
-import { supabaseServer } from '../lib/supabase';
-import { ensureProfile } from '../lib/auth';
+import { prisma } from '../lib/prisma';
+import { normalizeEmail } from '../lib/auth';
+import { consumeOtp, issueErrorMessage, issueOtp } from '../lib/otp';
+import { createSession } from '../lib/session';
 
 const params = Astro.url.searchParams;
-const email = params.get('email') ?? '';
+const email = normalizeEmail(params.get('email') ?? '');
 const nama = params.get('nama') ?? '';
 
 if (!email) return Astro.redirect('/daftar');
@@ -24,15 +26,20 @@ let kodeSalah = false;
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const aksi = String(form.get('action') ?? 'verifikasi');
-  const supabase = supabaseServer(Astro.cookies);
+  const profile = await prisma.profile.findUnique({ where: { email } });
 
   if (aksi === 'kirim_ulang') {
-    const { error: kirimError } = await supabase.auth.resend({ type: 'signup', email });
-    if (kirimError) {
-      error = 'Gagal mengirim ulang kode. Tunggu sebentar lalu coba lagi.';
+    if (!profile) {
+      error = 'Email ini belum terdaftar. Silakan daftar terlebih dahulu.';
+    } else if (profile.emailVerifiedAt) {
+      return Astro.redirect('/masuk?ok=daftar');
     } else {
-      info = `Kode baru sudah dikirim ke ${email}.`;
-      baruDikirim = true;
+      const kirim = await issueOtp(email, 'VERIFY_EMAIL');
+      error = issueErrorMessage(kirim);
+      if (kirim.ok) {
+        info = `Kode baru sudah dikirim ke ${email}.`;
+        baruDikirim = true;
+      }
     }
   }
 
@@ -42,16 +49,16 @@ if (Astro.request.method === 'POST') {
     if (!/^[0-9]{6}$/.test(token)) {
       kodeSalah = true;
     } else {
-      const { data, error: verifyError } = await supabase.auth.verifyOtp({
-        email,
-        token,
-        type: 'signup',
-      });
+      const cocok = profile && !profile.emailVerifiedAt && (await consumeOtp(email, 'VERIFY_EMAIL', token));
 
-      if (verifyError) {
+      if (!profile || !cocok) {
         kodeSalah = true;
-      } else if (data.user) {
-        await ensureProfile(data.user);
+      } else {
+        await prisma.profile.update({
+          where: { id: profile.id },
+          data: { emailVerifiedAt: new Date() },
+        });
+        await createSession(Astro.cookies, profile.id);
         return Astro.redirect('/');
       }
     }
